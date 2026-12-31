@@ -22,3 +22,16 @@ BEGIN
     DEFPUSHBUTTON "Save", IDOK, 118, 131, 50, 15
     PUSHBUTTON "Cancel", IDCANCEL, 172, 131, 50, 15
 END
+
+IDD_SETTINGS DIALOGEX 0, 0, 230, 84
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Settings"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "New grid pictures every", -1, 8, 11, 84, 9
+    EDITTEXT IDC_PICTURE_SECONDS, 94, 9, 34, 13, ES_AUTOHSCROLL | ES_NUMBER
+    LTEXT "seconds (0 for never)", -1, 133, 11, 90, 9
+    LTEXT "Only while the grid is open, for hidden games you have viewed once. Each picture briefly takes extra memory and CPU.", -1, 8, 30, 214, 20
+    DEFPUSHBUTTON "Save", IDOK, 118, 61, 50, 15
+    PUSHBUTTON "Cancel", IDCANCEL, 172, 61, 50, 15
+END

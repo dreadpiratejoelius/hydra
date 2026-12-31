@@ -23,12 +23,12 @@ target_compile_definitions(hydra_options INTERFACE
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 _CRT_SECURE_NO_WARNINGS
     HYDRA_VERSION="${PROJECT_VERSION}" HYDRA_REPOSITORY="${REPOSITORY}" HYDRA_GAME_VERSION="${MOD_VERSION}")
 
-add_library(hydra_core STATIC launcher/src/util.c launcher/src/game.c launcher/src/install.c launcher/src/instance.c launcher/src/options.c launcher/src/prism.c launcher/src/update.c)
+add_library(hydra_core STATIC launcher/src/util.c launcher/src/game.c launcher/src/install.c launcher/src/instance.c launcher/src/options.c launcher/src/prism.c launcher/src/update.c launcher/src/settings.c)
 target_include_directories(hydra_core PUBLIC launcher/src)
 target_link_libraries(hydra_core PUBLIC hydra_options PRIVATE yyjson bcrypt winhttp psapi)
 
-add_executable(hydra WIN32 launcher/src/main_ui.c launcher/res/hydra.rc launcher/res/hydra.manifest)
-target_link_libraries(hydra PRIVATE hydra_core comctl32 shell32)
+add_executable(hydra WIN32 launcher/src/main_ui.c launcher/src/grid.c launcher/src/picture.c launcher/res/hydra.rc launcher/res/hydra.manifest)
+target_link_libraries(hydra PRIVATE hydra_core comctl32 shell32 ole32 windowscodecs dwmapi)
 
 add_executable(hydra-cli launcher/src/main_cli.c)
 target_link_libraries(hydra-cli PRIVATE hydra_core)

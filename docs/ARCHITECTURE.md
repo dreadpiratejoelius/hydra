@@ -22,6 +22,8 @@ hydra.exe  (C, Win32)
 | `options` | The low graphics and Vulkan switches |
 | `prism` | Reads accounts and instances from Prism Launcher. Never writes there |
 | `update` | Finds newer versions on GitHub and downloads the installer |
+| `settings` | The launcher's own settings |
+| `picture`, `grid` | Loads pictures of the games and shows them as tiles |
 | `main_ui` | The window |
 | `main_cli` | Command line, for the build and end-to-end tests |
 
@@ -40,6 +42,7 @@ One jar per group of versions, all inside `hydra.exe`; `mod_for_version()` picks
 
 | Folder | For |
 |---|---|
+| `start` | All versions: entry point, first settings, when to take a picture |
 | `common` | All of 26.x, compiled against 26.3 |
 | `window-glfw`, `window-sdl` | The game window: 26.1 to 26.2, and 26.3 on |
 | `world-26.1`, `world` | Freeing graphics memory: not done in 26.1, done from 26.2 on |
@@ -60,8 +63,17 @@ differ is looked up while running, in `Versioned`.
 
 Over the child's standard input and output, so no port is opened and no other program can connect.
 
-- To the game, one per line: `show`, `hide`, `stop`
+- To the game, one per line: `show`, `hide`, `stop`, `picture`
 - From the game, once a second: `@hydra {"state":"in_world","visible":false,...}`. Any other line is log output.
+
+## Grid pictures
+
+- Hiding a game saves its last frame. After that the launcher asks for a new picture every so often, one account at a
+  time, and only while the grid is open and Hydra is not minimized.
+- For a new picture the hidden game draws until its chunks are complete (about 1.5 seconds), without showing a window or
+  playing sound, then frees everything again. On 26.x its RAM goes from about 50 to 450 MB for those seconds.
+- The picture goes through `hydra-picture.png` in the game folder, which the launcher deletes once it is loaded.
+- A game whose window is open is shown live by Windows itself, at no cost to the game.
 
 ## Saving memory and load time
 
@@ -106,7 +118,7 @@ offline accounts, limited to servers on this PC.
 ## Data
 
 In `%APPDATA%\Hydra`, or `HYDRA_HOME`: `instances\<name>\instance.json`, `instances\<name>\game\` (including `mods\`),
-`minecraft\`, `libraries\`, `runtime\`, `fabric\` and `natives\`.
+`minecraft\`, `libraries\`, `runtime\`, `fabric\`, `settings.json` and `natives\`.
 
 ## Not built yet
 

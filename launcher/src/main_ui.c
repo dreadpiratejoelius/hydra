@@ -1,34 +1,42 @@
 /* The launcher window. Everything goes through instance.h; nothing here touches processes or files directly. */
 #include "game.h"
+#include "grid.h"
 #include "instance.h"
+#include "picture.h"
 #include "prism.h"
+#include "settings.h"
 #include "update.h"
 #include "../res/resource.h"
 
 #include <windows.h>
 #include <commctrl.h>
+#include <objbase.h>
 #include <shellapi.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { ID_LIST = 1000, ID_LOG, ID_NEW, ID_EDIT, ID_START, ID_STOP, ID_VIEW, ID_MODS, ID_IMPORT, ID_UPDATE, ID_IMPORT_FIRST = 2000 };
+enum { ID_LIST = 1000, ID_LOG, ID_NEW, ID_EDIT, ID_START, ID_STOP, ID_VIEW, ID_MODS, ID_IMPORT, ID_SETTINGS, ID_UPDATE, ID_GRID, ID_LAYOUT,
+       ID_IMPORT_FIRST = 2000 };
 enum { WM_IMPORT_DONE = WM_APP + 1, WM_UPDATE_DONE };
-enum { TIMER_REFRESH = 1, TIMER_UPDATE, REFRESH_MS = 1000, UPDATE_MS = 6 * 60 * 60 * 1000 };
+enum { TIMER_REFRESH = 1, TIMER_UPDATE, REFRESH_MS = 1000, PICTURE_TIMEOUT_MS = 10000, UPDATE_MS = 6 * 60 * 60 * 1000 };
 
 static const struct { int id; const wchar_t *text; } BUTTONS[] = {
     {ID_NEW, L"New"}, {ID_EDIT, L"Edit"}, {ID_START, L"Start"}, {ID_STOP, L"Stop"},
-    {ID_VIEW, L"View"}, {ID_MODS, L"Mods folder"}, {ID_IMPORT, L"Import"}, {ID_UPDATE, L"Update"}};
+    {ID_VIEW, L"View"}, {ID_MODS, L"Mods folder"}, {ID_IMPORT, L"Import"}, {ID_SETTINGS, L"Settings"}, {ID_UPDATE, L"Update"}};
 static const struct { const wchar_t *text; int width; } COLUMNS[] = {
     {L"Name", 130}, {L"Version", 65}, {L"Player", 110}, {L"Server", 130},
     {L"Status", 100}, {L"Details", 230}, {L"RAM", 75}, {L"CPU", 55}};
 #define BUTTON_COUNT ((int)(sizeof BUTTONS / sizeof *BUTTONS))
 #define COLUMN_COUNT ((int)(sizeof COLUMNS / sizeof *COLUMNS))
 
-static HWND g_main, g_list, g_log, g_status, g_buttons[BUTTON_COUNT];
+static HWND g_main, g_list, g_grid, g_log, g_status, g_layout, g_buttons[BUTTON_COUNT];
 static HFONT g_font, g_mono;
 static int g_dpi = 96;
+static Settings g_settings;
+static unsigned g_picture_versions[MAX_INSTANCES];   /* what the grid shows */
+static ULONGLONG g_picture_requests[MAX_INSTANCES]; /* tick count of the last request or picture */
 static const Instance *g_log_owner;
 static unsigned g_log_version;
 
@@ -85,8 +93,57 @@ static void set_cell(int row, int col, const char *text)
     free(w);
 }
 
+/* Shows a game's new picture. The file is not needed after that. */
+static void load_picture(int i, unsigned version)
+{
+    if (g_picture_versions[i] == version)
+        return;
+    char *path = instance_picture(instance_at(i));
+    if (version) {
+        wchar_t *w = to_wide(path);
+        HBITMAP picture = picture_load(path, GRID_PICTURE_WIDTH);
+        if (picture)
+            grid_set_picture(g_grid, i, picture);
+        DeleteFileW(w);
+        free(w);
+        g_picture_requests[i] = GetTickCount64();
+    } else {
+        grid_set_picture(g_grid, i, NULL);
+    }
+    free(path);
+    g_picture_versions[i] = version;
+}
+
+/* Asks for one new picture at a time, from the game that has waited longest. */
+static void request_picture(const InstanceStatus *status)
+{
+    static int asked = -1;
+    static unsigned asked_version;
+    ULONGLONG now = GetTickCount64(), interval = (ULONGLONG)g_settings.picture_seconds * 1000;
+    int next = -1;
+    if (!g_settings.grid || !interval || IsIconic(g_main))
+        return;
+    if (asked >= 0 && status[asked].picture_version == asked_version && now - g_picture_requests[asked] < PICTURE_TIMEOUT_MS)
+        return;
+    asked = -1;
+    for (int i = 0; i < instance_count(); i++) {
+        const InstanceStatus *s = &status[i];
+        bool drawable = s->state == ST_IN_WORLD || s->state == ST_MENU || s->state == ST_DISCONNECTED;
+        if (drawable && !s->visible && s->picture_version && now - g_picture_requests[i] >= interval
+            && (next < 0 || g_picture_requests[i] < g_picture_requests[next]))
+            next = i;
+    }
+    if (next < 0)
+        return;
+    asked = next;
+    asked_version = status[next].picture_version;
+    g_picture_requests[next] = now;
+    instance_request_picture(instance_at(next));
+}
+
 static void refresh(void)
 {
+    static InstanceStatus all[MAX_INSTANCES];
     double total = 0;
     int running = 0;
     char preparing[96] = "";
@@ -116,13 +173,19 @@ static void refresh(void)
         const char *cells[COLUMN_COUNT] = {c->name, c->version, player, c->server, state, s.detail, ram, cpu};
         for (int col = 0; col < COLUMN_COUNT; col++)
             set_cell(i, col, cells[col]);
+        all[i] = s;
+        grid_set_tile(g_grid, i, c, &s);
+        load_picture(i, s.picture_version);
         if (in == sel)
             sel_status = s;
     }
 
+    grid_select(g_grid, ListView_GetNextItem(g_list, -1, LVNI_SELECTED));
+    request_picture(all);
+
     bool busy = sel && instance_running(sel);
     bool enabled[BUTTON_COUNT] = {true, sel && !busy, sel && !busy, busy && sel_status.state != ST_STOPPING,
-                                  sel_status.pid != 0 && sel_status.state != ST_STOPPING, sel != NULL, g_import.thread == NULL,
+                                  sel_status.pid != 0 && sel_status.state != ST_STOPPING, sel != NULL, g_import.thread == NULL, true,
                                   g_import.thread == NULL && g_update.thread == NULL};
     for (int i = 0; i < BUTTON_COUNT; i++)
         if ((IsWindowEnabled(g_buttons[i]) != 0) != enabled[i])
@@ -227,6 +290,33 @@ static INT_PTR CALLBACK instance_dialog(HWND dlg, UINT msg, WPARAM wp, LPARAM lp
         EndDialog(dlg, 1);
     else
         show_error(dlg, err);
+    return TRUE;
+}
+
+static INT_PTR CALLBACK settings_dialog(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
+{
+    (void)lp;
+    if (msg == WM_INITDIALOG) {
+        SetDlgItemInt(dlg, IDC_PICTURE_SECONDS, (UINT)g_settings.picture_seconds, FALSE);
+        return TRUE;
+    }
+    if (msg != WM_COMMAND || (LOWORD(wp) != IDOK && LOWORD(wp) != IDCANCEL))
+        return FALSE;
+    if (LOWORD(wp) == IDOK) {
+        BOOL valid = FALSE;
+        Settings s = g_settings;
+        s.picture_seconds = (int)GetDlgItemInt(dlg, IDC_PICTURE_SECONDS, &valid, FALSE);
+        if (!valid || !valid_picture_seconds(s.picture_seconds)) {
+            show_error(dlg, "Enter 5 to 3600 seconds, or 0 for never.");
+            return TRUE;
+        }
+        if (!settings_save(&s)) {
+            show_error(dlg, "Could not save the settings.");
+            return TRUE;
+        }
+        g_settings = s;
+    }
+    EndDialog(dlg, 0);
     return TRUE;
 }
 
@@ -430,6 +520,8 @@ static void on_command(int id)
         open_dialog(NULL);
     } else if (id == ID_IMPORT) {
         choose_import();
+    } else if (id == ID_SETTINGS) {
+        DialogBoxParamW(NULL, MAKEINTRESOURCEW(IDD_SETTINGS), g_main, settings_dialog, 0);
     } else if (id == ID_UPDATE) {
         if (update_can_install())
             start_update(true);
@@ -481,17 +573,47 @@ static void create_controls(HWND hwnd)
     SendMessageW(g_log, WM_SETFONT, (WPARAM)g_mono, 0);
     g_status = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hwnd, NULL, inst, NULL);
     SendMessageW(g_status, WM_SETFONT, (WPARAM)g_font, 0);
+    g_grid = grid_create(hwnd, ID_GRID, g_font, g_dpi);
+    g_layout = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST,
+                               0, 0, 0, 0, hwnd, (HMENU)ID_LAYOUT, inst, NULL);
+    SendMessageW(g_layout, WM_SETFONT, (WPARAM)g_font, 0);
+    SendMessageW(g_layout, CB_ADDSTRING, 0, (LPARAM)L"List");
+    SendMessageW(g_layout, CB_ADDSTRING, 0, (LPARAM)L"Grid");
+    SendMessageW(g_layout, CB_SETCURSEL, g_settings.grid, 0);
 }
 
 static void layout(int w, int h)
 {
-    int pad = px(8), fit = (w - pad * 2) / BUTTON_COUNT - px(6), bw = fit < px(92) ? fit : px(92), bh = px(28), line = px(20);
+    int pad = px(8), fit = (w - pad * 2) / BUTTON_COUNT - px(6), bw = fit < px(92) ? fit : px(92), bh = px(28), line = px(24);
     for (int i = 0; i < BUTTON_COUNT; i++)
         MoveWindow(g_buttons[i], pad + i * (bw + px(6)), pad, bw, bh, TRUE);
     int top = pad * 2 + bh, room = h - top - line - pad * 2, list_h = room * 45 / 100;
     MoveWindow(g_list, pad, top, w - pad * 2, list_h, TRUE);
     MoveWindow(g_log, pad, top + list_h + pad, w - pad * 2, room - list_h - pad, TRUE);
-    MoveWindow(g_status, pad, h - line - pad / 2, w - pad * 2, line, TRUE);
+    MoveWindow(g_grid, pad, top, w - pad * 2, room, TRUE);
+    int box = px(80);
+    MoveWindow(g_status, pad, h - line - pad / 2 + px(3), w - pad * 3 - box, line - px(3), TRUE);
+    MoveWindow(g_layout, w - pad - box, h - line - pad / 2, box, px(120), TRUE); /* the height is for the open list */
+    ShowWindow(g_grid, g_settings.grid ? SW_SHOW : SW_HIDE);
+    ShowWindow(g_list, g_settings.grid ? SW_HIDE : SW_SHOW);
+    ShowWindow(g_log, g_settings.grid ? SW_HIDE : SW_SHOW);
+}
+
+static void choose_layout(void)
+{
+    RECT r;
+    g_settings.grid = SendMessageW(g_layout, CB_GETCURSEL, 0, 0) == 1;
+    settings_save(&g_settings); /* if this fails, it only starts in the other view next time */
+    GetClientRect(g_main, &r);
+    layout(r.right, r.bottom);
+    refresh();
+}
+
+static void open_selected(void)
+{
+    Instance *in = selected();
+    if (in)
+        on_command(instance_running(in) ? ID_VIEW : ID_START);
 }
 
 static LRESULT CALLBACK main_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -522,15 +644,22 @@ static LRESULT CALLBACK main_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             refresh();
         return 0;
     case WM_COMMAND:
-        if (HIWORD(wp) == BN_CLICKED)
+        if (LOWORD(wp) == ID_LAYOUT && HIWORD(wp) == CBN_SELCHANGE)
+            choose_layout();
+        else if (LOWORD(wp) != ID_LAYOUT && HIWORD(wp) == BN_CLICKED)
             on_command(LOWORD(wp));
         return 0;
     case WM_NOTIFY: {
         const NMHDR *hdr = (const NMHDR *)lp;
         if (hdr->idFrom == ID_LIST && hdr->code == NM_DBLCLK) {
-            Instance *in = selected();
-            if (in)
-                on_command(instance_running(in) ? ID_VIEW : ID_START);
+            open_selected();
+        } else if (hdr->idFrom == ID_GRID) {
+            int tile = ((const GridNotice *)lp)->tile;
+            ListView_SetItemState(g_list, -1, 0, LVIS_SELECTED);
+            if (tile >= 0)
+                ListView_SetItemState(g_list, tile, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+            if (tile >= 0 && hdr->code == NM_DBLCLK)
+                open_selected();
         } else if (hdr->idFrom == ID_LIST && hdr->code == LVN_ITEMCHANGED
                    && (((const NMLISTVIEW *)lp)->uChanged & LVIF_STATE)) {
             refresh();
@@ -563,6 +692,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
     InitCommonControlsEx(&icc);
     g_dpi = (int)GetDpiForSystem();
     instances_init();
+    g_settings = settings_load();
+    (void)CoInitializeEx(NULL, COINIT_APARTMENTTHREADED); /* for loading pictures */
     update_clean_up();
 
     WNDCLASSW wc = {.lpfnWndProc = main_proc, .hInstance = inst, .lpszClassName = L"HydraMain",

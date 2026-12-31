@@ -12,6 +12,8 @@ Mojang if it is not installed (the mod is compiled against it).
    only join servers on this PC. Or **Import** a Prism instance (Fabric or vanilla).
 2. **Mods folder**: drop in Fabric mods for the same Minecraft version, plus Fabric API if they need it.
 3. **Start**, then **View** once it is in the world. Closing the game window hides it again.
+4. **List / Grid** in the bottom corner: the grid shows the last picture of each account you have viewed, live while its
+   window is open. **Settings** sets how often the pictures of hidden accounts are renewed.
 
 ## Minecraft versions
 

@@ -2,6 +2,7 @@
 #include "install.h"
 #include "instance.h"
 #include "options.h"
+#include "settings.h"
 #include "update.h"
 
 #include <windows.h>
@@ -99,6 +100,21 @@ static void test_library_files(void)
                       "\"classifiers\":{\"w\":{\"path\":\"n.jar\"},\"l\":{\"path\":\"l.jar\"}}}}", "n.jar") == 2);
     CHECK(count_files("{\"name\":\"a:b:1\",\"rules\":[{\"action\":\"allow\",\"os\":{\"name\":\"osx\"}}],"
                       "\"downloads\":{\"artifact\":{\"path\":\"b.jar\"}}}", "") == 0);
+}
+
+static void test_settings(void)
+{
+    char *path = str_format("%s\\settings.json", hydra_home());
+    Settings s = {.grid = true, .picture_seconds = 90};
+    CHECK(settings_save(&s));
+    s = settings_load();
+    CHECK(s.grid && s.picture_seconds == 90);
+    CHECK(file_write(path, "{\"picture_seconds\": 1}", 22));
+    s = settings_load();
+    CHECK(!s.grid && s.picture_seconds == 30);
+    CHECK(valid_picture_seconds(0) && valid_picture_seconds(5) && !valid_picture_seconds(4) && !valid_picture_seconds(-5)
+          && !valid_picture_seconds(3601));
+    free(path);
 }
 
 static void test_loopback(void)
@@ -280,6 +296,7 @@ int main(void)
     test_update();
     test_validation();
     test_library_files();
+    test_settings();
     test_loopback();
     test_files();
     test_java_version();
