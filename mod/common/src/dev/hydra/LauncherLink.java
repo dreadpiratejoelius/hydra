@@ -14,9 +14,6 @@ import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -56,19 +53,11 @@ final class LauncherLink {
     }
 
     private static void run(Minecraft client, String command) {
-        String[] parts = command.split(" ", 2);
-        switch (parts[0]) {
+        switch (command) {
             case "show" -> Headless.show(client);
             case "hide" -> Headless.hide(client);
             case "stop" -> client.stop();
-            case "connect" -> {
-                if (parts.length == 2 && client.level == null) {
-                    ServerData server = new ServerData(parts[1], parts[1], ServerData.Type.OTHER);
-                    ConnectScreen.startConnecting(new TitleScreen(), client,
-                            ServerAddress.parseString(parts[1]), server, false, null);
-                }
-            }
-            default -> LOGGER.warn("Unknown launcher command: {}", parts[0]);
+            default -> LOGGER.warn("Unknown launcher command: {}", command);
         }
         report(client);
     }
@@ -89,9 +78,9 @@ final class LauncherLink {
 
     private static void report(Minecraft client) {
         JsonObject status = new JsonObject();
-        Screen screen = client.gui.screen();
+        Screen screen = World.screen(client);
         status.addProperty("visible", !Headless.active());
-        if (client.gui.overlay() != null) {
+        if (World.overlay(client) != null) {
             status.addProperty("state", "loading");
         } else if (screen instanceof DisconnectedScreen) {
             status.addProperty("state", "disconnected");

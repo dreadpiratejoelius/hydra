@@ -1,0 +1,6 @@
+{
+  "required": true,
+  "package": "dev.hydra.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["SectionOcclusionGraphAccessor"]
+}
