@@ -37,7 +37,7 @@ typedef struct {
     bool visible;
     char detail[HY_ERR_MAX]; /* error, disconnect reason or position */
     unsigned long pid;
-    double ram_mb;      /* private memory */
+    double ram_mb;      /* private memory that is in RAM */
     double cpu_percent; /* of the whole machine, since the last query */
     unsigned log_version; /* changes whenever a log line is added */
 } InstanceStatus;

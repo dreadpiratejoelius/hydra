@@ -703,6 +703,18 @@ static void trim_hidden_game(Instance *in)
     }
 }
 
+/* Private memory in RAM, the number Task Manager shows. Windows before 10 22H2 only tells how much is reserved. */
+static double private_ram_mb(HANDLE process)
+{
+    PROCESS_MEMORY_COUNTERS_EX2 now = {.cb = sizeof now};
+    if (GetProcessMemoryInfo(process, (PROCESS_MEMORY_COUNTERS *)&now, sizeof now))
+        return (double)now.PrivateWorkingSetSize / (1024.0 * 1024.0);
+    PROCESS_MEMORY_COUNTERS_EX old = {.cb = sizeof old};
+    if (GetProcessMemoryInfo(process, (PROCESS_MEMORY_COUNTERS *)&old, sizeof old))
+        return (double)old.PrivateUsage / (1024.0 * 1024.0);
+    return 0;
+}
+
 InstanceStatus instance_status(Instance *in)
 {
     InstanceStatus s = {0};
@@ -716,9 +728,7 @@ InstanceStatus instance_status(Instance *in)
     memcpy(s.detail, in->detail, sizeof s.detail);
     if (in->process) {
         trim_hidden_game(in);
-        PROCESS_MEMORY_COUNTERS_EX mem = {.cb = sizeof mem};
-        if (GetProcessMemoryInfo(in->process, (PROCESS_MEMORY_COUNTERS *)&mem, sizeof mem))
-            s.ram_mb = (double)mem.PrivateUsage / (1024.0 * 1024.0);
+        s.ram_mb = private_ram_mb(in->process);
         FILETIME created, exited, kernel, user, now;
         if (GetProcessTimes(in->process, &created, &exited, &kernel, &user)) {
             GetSystemTimeAsFileTime(&now);
