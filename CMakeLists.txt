@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(hydra VERSION 0.2.0 LANGUAGES C RC)
+project(hydra VERSION 0.2.1 LANGUAGES C RC)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
