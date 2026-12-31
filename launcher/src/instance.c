@@ -469,6 +469,7 @@ static bool prepare_game_dir(const InstanceConfig *cfg, const char *dir, char er
 {
     static const char defaults[] =
         "onboardAccessibility:false\nskipMultiplayerWarning:true\ntutorialStep:none\n"
+        "graphicsPreset:\"custom\"\n" /* any other preset replaces the distances below */
         "renderDistance:6\nsimulationDistance:5\nmaxFps:60\n";
     char *mod = str_format("%s\\mods\\hydra-mod.jar", dir);
     char *options = str_format("%s\\options.txt", dir);
