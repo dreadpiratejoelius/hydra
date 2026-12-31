@@ -318,6 +318,10 @@ static BOOL CALLBACK open_session(PINIT_ONCE once, void *param, void **session)
     return *session != NULL;
 }
 
+static __declspec(thread) const volatile long *t_cancel;
+
+void https_cancel_with(const volatile long *flag) { t_cancel = flag; }
+
 char *https_get(const char *url, size_t *len, char err[HY_ERR_MAX])
 {
     wchar_t *wurl = to_wide(url), host[256], path[2048];
@@ -351,6 +355,10 @@ char *https_get(const char *url, size_t *len, char err[HY_ERR_MAX])
     for (;;) {
         char buf[16384];
         DWORD n = 0;
+        if (t_cancel && *t_cancel) {
+            snprintf(err, HY_ERR_MAX, "Cancelled");
+            goto done;
+        }
         if (!WinHttpReadData(req, buf, sizeof buf, &n)) {
             snprintf(err, HY_ERR_MAX, "Download interrupted: %s (error %lu)", url, GetLastError());
             goto done;

@@ -89,6 +89,7 @@ static void refresh(void)
 {
     double total = 0;
     int running = 0;
+    char preparing[96] = "";
     Instance *sel = selected();
     InstanceStatus sel_status = {0};
 
@@ -107,6 +108,8 @@ static void refresh(void)
             total += s.ram_mb;
             running++;
         }
+        if (s.state == ST_PREPARING && *s.detail && !*preparing)
+            snprintf(preparing, sizeof preparing, "%.40s: %.50s", c->name, s.detail);
         snprintf(state, sizeof state, "%s%s", state_text(s.state), s.visible ? " (viewing)" : "");
         char player[32];
         snprintf(player, sizeof player, "%s%s", c->username, *c->account ? "" : " (offline)");
@@ -135,6 +138,8 @@ static void refresh(void)
                  g_import.progress.files, g_import.progress.megabytes);
     else if (g_update.thread && g_update.downloading)
         snprintf(summary, sizeof summary, "Downloading Hydra %s", g_new_version);
+    else if (*preparing)
+        snprintf(summary, sizeof summary, "%s", preparing);
     else
         snprintf(summary, sizeof summary, "%d running, %.0f MB in total%s%s%s", running, total,
                  *g_new_version ? ". Hydra " : "", g_new_version, *g_new_version ? " is available" : "");
@@ -225,11 +230,28 @@ static INT_PTR CALLBACK instance_dialog(HWND dlg, UINT msg, WPARAM wp, LPARAM lp
     return TRUE;
 }
 
+/* Gets the game right away, so the first start does not have to. */
+static void prepare(Instance *in)
+{
+    char err[HY_ERR_MAX];
+    if (in && !instance_prepare(in, err))
+        show_error(g_main, err);
+    refresh();
+}
+
 static void open_dialog(Instance *in)
 {
+    char version[sizeof((InstanceConfig *)0)->version] = "";
+    if (in)
+        memcpy(version, instance_config(in)->version, sizeof version);
     if (DialogBoxParamW(NULL, MAKEINTRESOURCEW(IDD_INSTANCE), g_main, instance_dialog, (LPARAM)in) != 1)
         return;
-    refresh();
+    if (!in)
+        prepare(instance_at(instance_count() - 1));
+    else if (strcmp(version, instance_config(in)->version) != 0)
+        prepare(in);
+    else
+        refresh();
     if (!in) {
         int last = instance_count() - 1;
         ListView_SetItemState(g_list, last, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
@@ -307,9 +329,11 @@ static void finish_import(void)
     WaitForSingleObject(g_import.thread, INFINITE);
     CloseHandle(g_import.thread);
     g_import.thread = NULL;
-    if (!g_import.ok || !instance_create(&g_import.cfg, g_import.err)) {
+    Instance *in = g_import.ok ? instance_create(&g_import.cfg, g_import.err) : NULL;
+    if (!in)
         show_error(g_main, g_import.err);
-    } else if (g_import.progress.skipped) {
+    prepare(in);
+    if (in && g_import.progress.skipped) {
         char msg[256];
         snprintf(msg, sizeof msg, "%s was imported, but %ld files could not be read. "
                  "If the game is open in Prism, close it and import again.", g_import.cfg.name, g_import.progress.skipped);

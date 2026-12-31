@@ -25,6 +25,7 @@
 struct Instance {
     InstanceConfig cfg; /* only changes while stopped, from the UI thread */
     HANDLE thread;      /* owned by the UI thread */
+    bool prepare_only;  /* only changes while there is no thread */
 
     CRITICAL_SECTION lock; /* guards everything below */
     InstanceState state;
@@ -571,22 +572,29 @@ static DWORD WINAPI run_instance(void *arg)
     LeaveCriticalSection(&in->lock);
 
     snprintf(name, sizeof name, "%s", in->cfg.username);
-    bool account_ok = !*in->cfg.account || prism_login(in->cfg.account, name, &token, err);
+    bool account_ok = in->prepare_only || !*in->cfg.account || prism_login(in->cfg.account, name, &token, err);
     if (token) {
         spec.username = name; /* follows a rename */
         spec.uuid = in->cfg.account;
         spec.access_token = token;
     }
-    EnterCriticalSection(&g_prepare_lock);
-    if (account_ok && prepare_game_dir(&in->cfg, dir, err)) {
+    bool turn = false;
+    while (account_ok && !(turn = TryEnterCriticalSection(&g_prepare_lock)) && report_progress(in, "Waiting for another download"))
+        Sleep(100);
+    if (turn)
+        report_progress(in, "");
+    if (turn && prepare_game_dir(&in->cfg, dir, err)) {
         cache = class_cache_path(dir);
         spec.class_cache = cache;
         cmd = game_command_line(&spec, err);
     }
-    LeaveCriticalSection(&g_prepare_lock);
+    if (turn)
+        LeaveCriticalSection(&g_prepare_lock);
 
     if (stop_requested(in)) {
         set_state(in, ST_STOPPED, "");
+    } else if (cmd && in->prepare_only) {
+        set_state(in, ST_STOPPED, "Ready to start");
     } else if (!cmd || !spawn_game(in, cmd, dir, &out, err)) {
         add_log(in, err);
         set_state(in, ST_FAILED, err);
@@ -636,7 +644,7 @@ bool instance_running(Instance *in)
     return in->thread && WaitForSingleObject(in->thread, 0) == WAIT_TIMEOUT;
 }
 
-bool instance_start(Instance *in, char err[HY_ERR_MAX])
+static bool start_thread(Instance *in, bool prepare_only, char err[HY_ERR_MAX])
 {
     if (instance_running(in)) {
         snprintf(err, HY_ERR_MAX, "%s is already running.", in->cfg.name);
@@ -650,6 +658,7 @@ bool instance_start(Instance *in, char err[HY_ERR_MAX])
     in->next_trim = 0;
     LeaveCriticalSection(&in->lock);
     set_state(in, ST_QUEUED, "");
+    in->prepare_only = prepare_only;
     in->thread = CreateThread(NULL, 0, run_instance, in, 0, NULL);
     if (!in->thread) {
         snprintf(err, HY_ERR_MAX, "Could not start a thread (error %lu)", GetLastError());
@@ -658,6 +667,9 @@ bool instance_start(Instance *in, char err[HY_ERR_MAX])
     }
     return true;
 }
+
+bool instance_start(Instance *in, char err[HY_ERR_MAX]) { return start_thread(in, false, err); }
+bool instance_prepare(Instance *in, char err[HY_ERR_MAX]) { return start_thread(in, true, err); }
 
 void instance_stop(Instance *in)
 {

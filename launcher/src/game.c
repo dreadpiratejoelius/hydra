@@ -1,6 +1,5 @@
 #include "game.h"
-
-#include <yyjson.h>
+#include "install.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -120,50 +119,6 @@ static const char *jstr(yyjson_val *obj, const char *key)
     return yyjson_get_str(yyjson_obj_get(obj, key));
 }
 
-/* Mojang's rule format: the last matching rule wins, and no match means no. */
-static bool rules_allow(yyjson_val *rules, bool has_server)
-{
-    if (!rules)
-        return true;
-    bool allowed = false;
-    size_t i, n;
-    yyjson_val *rule;
-    yyjson_arr_foreach(rules, i, n, rule) {
-        bool match = true;
-        yyjson_val *os = yyjson_obj_get(rule, "os");
-        const char *name = jstr(os, "name"), *arch = jstr(os, "arch");
-        if (name && strcmp(name, "windows") != 0)
-            match = false;
-        if (arch && strcmp(arch, "x86") == 0)
-            match = false; /* 64-bit only */
-        size_t j, m;
-        yyjson_val *key, *want;
-        yyjson_obj_foreach(yyjson_obj_get(rule, "features"), j, m, key, want) {
-            bool have = has_server && strcmp(yyjson_get_str(key), "is_quick_play_multiplayer") == 0;
-            if (have != yyjson_get_bool(want))
-                match = false;
-        }
-        if (match) {
-            const char *action = jstr(rule, "action");
-            allowed = action && strcmp(action, "allow") == 0;
-        }
-    }
-    return allowed;
-}
-
-static yyjson_doc *load_version(const char *version, char err[HY_ERR_MAX])
-{
-    size_t len = 0;
-    char *path = str_format("%s\\versions\\%s\\%s.json", minecraft_home(), version, version);
-    char *text = file_read(path, &len);
-    yyjson_doc *doc = text ? yyjson_read(text, len, 0) : NULL;
-    if (!doc)
-        snprintf(err, HY_ERR_MAX, "Minecraft %s is not installed. Run it once in the official launcher.", version);
-    free(text);
-    free(path);
-    return doc;
-}
-
 static yyjson_doc *load_fabric(const char *version, char err[HY_ERR_MAX])
 {
     size_t len = 0;
@@ -253,71 +208,47 @@ static bool add_fabric_library(StrBuf *cp, yyjson_val *lib, char err[HY_ERR_MAX]
     return ok;
 }
 
-static char *game_jar(const char *version)
+static char *game_jar(const char *root, const char *version)
 {
-    return str_format("%s/versions/%s/%s.jar", minecraft_home(), version, version);
+    return str_format("%s/versions/%s/%s.jar", root, version, version);
 }
 
 /* Some versions list a library twice, once for its native code. */
-static bool add_game_library(StrBuf *cp, const char *version, const char *rel, char err[HY_ERR_MAX])
+static void add_game_library(StrBuf *cp, const char *root, const char *rel)
 {
-    char *entry = str_format(";%s/libraries/%s", minecraft_home(), rel);
+    char *entry = str_format(";%s/libraries/%s", root, rel);
     const char *seen = strstr(cp->data ? cp->data : "", entry);
     size_t len = strlen(entry);
-    bool listed = seen && (seen[len] == ';' || !seen[len]), found = file_exists(entry + 1);
-    if (found && !listed)
+    if (!seen || (seen[len] != ';' && seen[len]))
         sb_append(cp, entry);
-    if (!found)
-        snprintf(err, HY_ERR_MAX, "Missing game file %s. Run %s once in the official launcher.", rel, version);
     free(entry);
-    return found;
 }
 
 /* The libraries only. The game jar must stay off Java's own class path: its 10 MB of signature data makes Java hang
  * when AutoCreateSharedArchive is on. Fabric is told where it is instead. */
-static char *build_classpath(const char *version, yyjson_val *game, yyjson_val *fabric, char err[HY_ERR_MAX])
+static char *build_classpath(const char *root, yyjson_val *game, yyjson_val *fabric, char err[HY_ERR_MAX])
 {
     StrBuf cp = {0};
     size_t i, n, j, m;
-    yyjson_val *lib, *fab;
+    yyjson_val *lib, *fab, *files[2];
     yyjson_val *fabric_libs = yyjson_obj_get(fabric, "libraries");
     yyjson_arr_foreach(fabric_libs, i, n, lib) {
         if (!add_fabric_library(&cp, lib, err))
             goto fail;
     }
     yyjson_arr_foreach(yyjson_obj_get(game, "libraries"), i, n, lib) {
+        int count = library_files(lib, files);
         const char *name = jstr(lib, "name");
-        yyjson_val *downloads = yyjson_obj_get(lib, "downloads");
-        const char *rel = jstr(yyjson_obj_get(downloads, "artifact"), "path");
-        if (!name || !rules_allow(yyjson_obj_get(lib, "rules"), false))
-            continue;
-        /* Up to 1.18.2, native code sits in extra jars. LWJGL unpacks it from the class path by itself. */
-        const char *classifier = jstr(yyjson_obj_get(lib, "natives"), "windows");
-        const char *native = classifier
-            ? jstr(yyjson_obj_get(yyjson_obj_get(downloads, "classifiers"), classifier), "path") : NULL;
-        if (native && !add_game_library(&cp, version, native, err))
-            goto fail;
-        if (!rel)
-            continue;
         char key[256], other[256];
         bool replaced = false;
-        library_key(name, key, sizeof key);
+        library_key(name ? name : "", key, sizeof key);
         yyjson_arr_foreach(fabric_libs, j, m, fab) {
             const char *fab_name = jstr(fab, "name");
             library_key(fab_name ? fab_name : "", other, sizeof other);
             replaced = replaced || strcmp(key, other) == 0;
         }
-        if (replaced)
-            continue;
-        if (!add_game_library(&cp, version, rel, err))
-            goto fail;
-    }
-    char *jar = game_jar(version);
-    bool have_jar = file_exists(jar);
-    free(jar);
-    if (!have_jar) {
-        snprintf(err, HY_ERR_MAX, "The Minecraft %s jar is missing. Run it once in the official launcher.", version);
-        goto fail;
+        for (int f = 0; f < count && !replaced; f++)
+            add_game_library(&cp, root, jstr(files[f], "path"));
     }
     return cp.data;
 fail:
@@ -327,17 +258,20 @@ fail:
 
 char *game_classpath(const char *version, char err[HY_ERR_MAX])
 {
-    yyjson_doc *game = load_version(version, err);
-    yyjson_doc *fabric = game ? load_fabric(version, err) : NULL;
-    char *cp = fabric ? build_classpath(version, yyjson_doc_get_root(game), yyjson_doc_get_root(fabric), err) : NULL;
-    yyjson_doc_free(fabric);
-    yyjson_doc_free(game);
+    GameFiles game;
+    if (!install_game(version, NULL, NULL, &game, err))
+        return NULL;
+    yyjson_doc *fabric = load_fabric(version, err);
+    char *cp = fabric ? build_classpath(game.root, yyjson_doc_get_root(game.info), yyjson_doc_get_root(fabric), err) : NULL;
     if (cp) { /* for the compiler, which has no such problem */
-        char *jar = game_jar(version), *full = str_format("%s;%s", cp, jar);
+        char *jar = game_jar(game.root, version), *full = str_format("%s;%s", cp, jar);
         free(jar);
         free(cp);
         cp = full;
     }
+    yyjson_doc_free(fabric);
+    yyjson_doc_free(game.info);
+    free(game.root);
     return cp;
 }
 
@@ -533,22 +467,24 @@ char *game_command_line(const LaunchSpec *spec, char err[HY_ERR_MAX])
     char uuid[37];
     StrBuf cmd = {0};
     char *cp = NULL, *assets = NULL, *natives = NULL, *heap = NULL, *java = NULL;
-    yyjson_doc *game_doc = load_version(spec->version, err);
-    yyjson_doc *fabric_doc = game_doc ? load_fabric(spec->version, err) : NULL;
+    GameFiles files;
+    if (!install_game(spec->version, spec->progress, spec->progress_ctx, &files, err))
+        return NULL;
+    yyjson_doc *fabric_doc = load_fabric(spec->version, err);
     if (!fabric_doc)
         goto done;
-    yyjson_val *game = yyjson_doc_get_root(game_doc), *fabric = yyjson_doc_get_root(fabric_doc);
+    yyjson_val *game = yyjson_doc_get_root(files.info), *fabric = yyjson_doc_get_root(fabric_doc);
     const char *main_class = jstr(fabric, "mainClass");
     const char *asset_index = jstr(yyjson_obj_get(game, "assetIndex"), "id");
     if (!main_class || !asset_index || (!spec->uuid && !offline_uuid(spec->username, uuid))) {
         snprintf(err, HY_ERR_MAX, "The %s version files are incomplete", spec->version);
         goto done;
     }
-    cp = build_classpath(spec->version, game, fabric, err);
+    cp = build_classpath(files.root, game, fabric, err);
     if (!cp)
         goto done;
 
-    assets = str_format("%s\\assets", minecraft_home());
+    assets = str_format("%s\\assets", files.root);
     natives = str_format("%s\\natives\\%s", hydra_home(), spec->version);
     heap = str_format("-Xmx%dM", spec->max_heap_mb);
     int java_major = 0, number = version_number(spec->version);
@@ -627,7 +563,7 @@ char *game_command_line(const LaunchSpec *spec, char err[HY_ERR_MAX])
         sb_append_arg(&cmd, "-Xlog:aot*=off");
         free(cache);
     }
-    char *jar = game_jar(spec->version), *jar_arg = str_format("-Dfabric.gameJarPath=%s", jar);
+    char *jar = game_jar(files.root, spec->version), *jar_arg = str_format("-Dfabric.gameJarPath=%s", jar);
     sb_append_arg(&cmd, jar_arg);
     free(jar_arg);
     free(jar);
@@ -647,6 +583,7 @@ done:
     free(assets);
     free(cp);
     yyjson_doc_free(fabric_doc);
-    yyjson_doc_free(game_doc);
+    yyjson_doc_free(files.info);
+    free(files.root);
     return cmd.data;
 }

@@ -1,4 +1,5 @@
 #include "game.h"
+#include "install.h"
 #include "instance.h"
 #include "options.h"
 #include "update.h"
@@ -79,6 +80,25 @@ static void test_validation(void)
     CHECK(valid_username("Player_1") && !valid_username("ab") && !valid_username("has space"));
     CHECK(valid_version("26.4.1") && !valid_version("..\\x") && !valid_version("26..3"));
     CHECK(valid_server("localhost:25565") && !valid_server("a b") && !valid_server("--demo"));
+}
+
+static int count_files(const char *json, const char *first)
+{
+    yyjson_doc *doc = yyjson_read(json, strlen(json), 0);
+    yyjson_val *files[2];
+    int n = library_files(yyjson_doc_get_root(doc), files);
+    CHECK(n == 0 || strcmp(yyjson_get_str(yyjson_obj_get(files[0], "path")), first) == 0);
+    yyjson_doc_free(doc);
+    return n;
+}
+
+static void test_library_files(void)
+{
+    CHECK(count_files("{\"name\":\"a:b:1\",\"downloads\":{\"artifact\":{\"path\":\"b.jar\"}}}", "b.jar") == 1);
+    CHECK(count_files("{\"name\":\"a:b:1\",\"natives\":{\"windows\":\"w\"},\"downloads\":{\"artifact\":{\"path\":\"b.jar\"},"
+                      "\"classifiers\":{\"w\":{\"path\":\"n.jar\"},\"l\":{\"path\":\"l.jar\"}}}}", "n.jar") == 2);
+    CHECK(count_files("{\"name\":\"a:b:1\",\"rules\":[{\"action\":\"allow\",\"os\":{\"name\":\"osx\"}}],"
+                      "\"downloads\":{\"artifact\":{\"path\":\"b.jar\"}}}", "") == 0);
 }
 
 static void test_loopback(void)
@@ -259,6 +279,7 @@ int main(void)
     test_strings_and_hashes();
     test_update();
     test_validation();
+    test_library_files();
     test_loopback();
     test_files();
     test_java_version();

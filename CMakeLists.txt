@@ -23,7 +23,7 @@ target_compile_definitions(hydra_options INTERFACE
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 _CRT_SECURE_NO_WARNINGS
     HYDRA_VERSION="${PROJECT_VERSION}" HYDRA_REPOSITORY="${REPOSITORY}" HYDRA_GAME_VERSION="${MOD_VERSION}")
 
-add_library(hydra_core STATIC launcher/src/util.c launcher/src/game.c launcher/src/instance.c launcher/src/options.c launcher/src/prism.c launcher/src/update.c)
+add_library(hydra_core STATIC launcher/src/util.c launcher/src/game.c launcher/src/install.c launcher/src/instance.c launcher/src/options.c launcher/src/prism.c launcher/src/update.c)
 target_include_directories(hydra_core PUBLIC launcher/src)
 target_link_libraries(hydra_core PUBLIC hydra_options PRIVATE yyjson bcrypt winhttp psapi)
 
@@ -99,6 +99,6 @@ target_sources(hydra PRIVATE "${CMAKE_BINARY_DIR}/mod.rc" ${MOD_JARS})
 
 enable_testing()
 add_executable(test_core tests/test_core.c)
-target_link_libraries(test_core PRIVATE hydra_core shell32)
+target_link_libraries(test_core PRIVATE hydra_core yyjson shell32)
 add_test(NAME core COMMAND test_core)
 set_tests_properties(core PROPERTIES ENVIRONMENT "HYDRA_HOME=${CMAKE_BINARY_DIR}/test-home")

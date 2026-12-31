@@ -25,9 +25,9 @@ const char *hydra_home(void);
 /* %APPDATA%\.minecraft, or HYDRA_MINECRAFT. Read only: Hydra never writes there. */
 const char *minecraft_home(void);
 
-/* Builds the ';'-separated class path, downloading Fabric Loader if needed. NULL on failure. */
+/* Builds the ';'-separated class path, downloading the game and Fabric Loader if needed. NULL on failure. */
 char *game_classpath(const char *version, char err[HY_ERR_MAX]);
-/* Builds the full command line. NULL on failure. */
+/* Builds the full command line, downloading whatever is missing. NULL on failure. */
 char *game_command_line(const LaunchSpec *spec, char err[HY_ERR_MAX]);
 
 /* Sorts versions: 1.21.11 -> 0x01150B, 26.3 -> 0x1A0300. 0 for snapshots and anything else that is not a release. */

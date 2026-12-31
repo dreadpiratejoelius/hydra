@@ -65,6 +65,8 @@ Instance *instance_create(const InstanceConfig *cfg, char err[HY_ERR_MAX]);
 bool instance_update(Instance *in, const InstanceConfig *cfg, char err[HY_ERR_MAX]);
 
 bool instance_running(Instance *in);
+/* Downloads whatever the instance needs to start, without starting it. Stops like a running game does. */
+bool instance_prepare(Instance *in, char err[HY_ERR_MAX]);
 bool instance_start(Instance *in, char err[HY_ERR_MAX]);
 void instance_stop(Instance *in);
 void instance_set_visible(Instance *in, bool visible);

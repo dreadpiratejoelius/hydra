@@ -21,6 +21,7 @@ typedef struct {
     const char *unsupported;  /* why it cannot be imported, or NULL */
 } PrismInstance;
 
+char *prism_home(void); /* its data folder, which may not exist; free it */
 int prism_accounts(PrismAccount *out, int max);
 /* Reads the current login. Hydra never stores it: free it with secret_free as soon as the game has started. */
 bool prism_login(const char *uuid, char name[17], char **token, char err[HY_ERR_MAX]);

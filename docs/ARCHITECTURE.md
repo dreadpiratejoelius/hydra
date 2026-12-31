@@ -16,7 +16,8 @@ hydra.exe  (C, Win32)
 | File | Responsibility |
 |---|---|
 | `util` | Strings, files, hashing, HTTPS |
-| `game` | Version files, Fabric download, Java command line, input validation |
+| `install` | Finds a Minecraft version or downloads it |
+| `game` | Fabric and Java downloads, Java command line, input validation |
 | `instance` | Saved settings, child processes, status, logs. The only API the front ends use |
 | `options` | The low graphics and Vulkan switches |
 | `prism` | Reads accounts and instances from Prism Launcher. Never writes there |
@@ -27,8 +28,11 @@ hydra.exe  (C, Win32)
 - Each game is a child process in its own Windows job object, set to end when the launcher does.
 - Each child inherits only its own two pipe handles.
 - One thread per instance prepares files, starts the game and reads its output.
-- Game files are read from the installed copy in `.minecraft`, which is never written to. Fabric is downloaded to
-  Hydra's own folder and checked against published checksums.
+- Game files are read from `.minecraft` if the version is complete there. If not, Hydra builds its own copy in
+  `minecraft\`: each file comes from `.minecraft` or Prism if its checksum matches, otherwise from Mojang. Local files are
+  hard linked, so they take no extra space. Neither of those folders is ever written to.
+- The version's description is saved last, so an interrupted download is noticed and resumed.
+- Fabric is downloaded to Hydra's own folder and checked against published checksums.
 
 ## Mod (`mod/`)
 
@@ -102,7 +106,7 @@ offline accounts, limited to servers on this PC.
 ## Data
 
 In `%APPDATA%\Hydra`, or `HYDRA_HOME`: `instances\<name>\instance.json`, `instances\<name>\game\` (including `mods\`),
-`libraries\`, `fabric\` and `natives\`.
+`minecraft\`, `libraries\`, `runtime\`, `fabric\` and `natives\`.
 
 ## Not built yet
 

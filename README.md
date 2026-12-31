@@ -2,8 +2,8 @@
 
 Run several Minecraft accounts at once, hidden, with Fabric mods. Click one to view and control it.
 
-Needs Windows, Visual Studio 2022 with C++, [mise](https://mise.jdx.dev), and Minecraft 26.3 run once in the official
-launcher (the mod is compiled against it).
+Needs Windows, Visual Studio 2022 with C++, and [mise](https://mise.jdx.dev). The first build downloads Minecraft 26.3 from
+Mojang if it is not installed (the mod is compiled against it).
 
     mise run start    # build and open Hydra
     mise run test     # build and run the unit tests
@@ -15,8 +15,8 @@ launcher (the mod is compiled against it).
 
 ## Minecraft versions
 
-1.14 to 1.21.11 and 26.1 to 26.4, releases only. Older versions have no official Fabric. Run each version you want to use
-once in the official launcher first; Hydra downloads the matching Fabric and Java by itself.
+1.14 to 1.21.11 and 26.1 to 26.4, releases only. Older versions have no official Fabric. Hydra gets the game, Fabric and
+Java by itself when an instance is made. Files that the official launcher or Prism already have are reused.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works and what is missing.
 
@@ -29,6 +29,5 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works and what is mi
 Before a release, raise the version in `CMakeLists.txt` and commit. Installed copies look for a new version when they open
 and every six hours, and then show an **Update** button. Nothing is installed until it is clicked.
 
-The other PC needs 64-bit Windows 10 or 11, and each Minecraft version it will use run once in the official launcher.
-Hydra downloads Fabric and, if needed, Mojang's Java runtime on the first start. No Mojang files are included in the package.
+The other PC only needs 64-bit Windows 10 or 11. Hydra downloads the game and Java from Mojang, and Fabric from Fabric. No Mojang files are included in the package.
 Uninstalling keeps instances in `%APPDATA%\Hydra`.

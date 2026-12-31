@@ -44,6 +44,8 @@ bool file_sha1_matches(const char *path, const char *expected);
 /* The UUID an offline-mode server gives this player name. */
 bool offline_uuid(const char *name, char out[37]);
 
+/* From now on, downloads on the calling thread give up soon after `flag` becomes nonzero. */
+void https_cancel_with(const volatile long *flag);
 /* HTTPS only. The result is NUL-terminated. */
 char *https_get(const char *url, size_t *len, char err[HY_ERR_MAX]);
 /* Downloads unless the file already matches. sha1 is required. */

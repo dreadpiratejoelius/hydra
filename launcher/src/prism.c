@@ -11,7 +11,7 @@
 
 #define EXPIRY_MARGIN_SECONDS 300
 
-static char *prism_home(void)
+char *prism_home(void)
 {
     char *home = env_get("HYDRA_PRISM"), *appdata;
     if (home)
