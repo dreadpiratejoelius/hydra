@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
     "com.mojang.renderpearl.backend.vulkan.VulkanBackend"
 })
 abstract class VulkanBackendMixin {
-    @Unique private static final long hydra$BLOCK_SIZE = 16L << 20;
+    @Unique private static final long hydra$BLOCK_SIZE = 4L << 20;
 
     /** Graphics memory is reserved in blocks of up to 256 MB by default, which mostly stay empty in a hidden game. */
     @ModifyArg(
