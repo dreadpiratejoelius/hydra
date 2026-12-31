@@ -577,14 +577,18 @@ char *game_command_line(const LaunchSpec *spec, char err[HY_ERR_MAX])
     };
 
     sb_append_arg(&cmd, java);
-    /* Small and steady: one collector thread, and give freed memory back to Windows. */
+    /* Small rather than fast: one collector thread, little room for new objects, unused heap given back to Windows,
+     * only the quick compiler (the other one takes about 80 MB), and no allocator that hoards freed native memory. */
     static const char *const tuning[] = {
-        "-Xms64M", "-XX:+UseSerialGC", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=25",
+        "-Xms64M", "-Xmn24M", "-XX:+UseSerialGC", "-XX:MinHeapFreeRatio=5", "-XX:MaxHeapFreeRatio=10",
+        "-XX:TieredStopAtLevel=1", "-Dorg.lwjgl.system.allocator=system",
         "-Dhydra.managed=true",
         "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8"};
     for (size_t i = 0; i < sizeof tuning / sizeof *tuning; i++)
         sb_append_arg(&cmd, tuning[i]);
     sb_append_arg(&cmd, heap);
+    if (java_major >= 9)
+        sb_append_arg(&cmd, "-XX:-ShrinkHeapInSteps");
     if (java_major >= 18)
         sb_append_arg(&cmd, "-XX:+UseStringDeduplication");
     if (number && number <= VERSION(1, 18, 1)) {
