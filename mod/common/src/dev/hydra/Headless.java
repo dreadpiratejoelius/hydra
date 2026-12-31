@@ -50,6 +50,10 @@ public final class Headless {
             World.restore(client);
             return false;
         }
+        if (Picture.pending()) {
+            World.restore(client);
+            return false;
+        }
         long now = System.nanoTime();
         boolean inWorld = client.level != null && client.player != null && World.overlay(client) == null
                 && !(World.screen(client) instanceof LevelLoadingScreen);
@@ -80,6 +84,7 @@ public final class Headless {
         if (visible) {
             return;
         }
+        Picture.cancel();
         visible = true;
         awaitingFocus = true;
         if (World.overlay(client) == null) {
@@ -88,9 +93,19 @@ public final class Headless {
         GameWindow.show(client.getWindow().handle());
     }
 
+    /** A new picture for the launcher. While visible it has the window itself. */
+    static void takePicture(Minecraft client) {
+        if (!visible && World.overlay(client) == null) {
+            Picture.request();
+        }
+    }
+
     public static void hide(Minecraft client) {
         if (!visible) {
             return;
+        }
+        if (World.overlay(client) == null) {
+            Picture.takeLastFrame();
         }
         client.mouseHandler.releaseMouse();
         KeyMapping.releaseAll();

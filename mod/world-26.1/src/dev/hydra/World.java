@@ -1,5 +1,6 @@
 package dev.hydra;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import java.lang.reflect.Field;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Overlay;
@@ -12,6 +13,7 @@ import net.minecraft.client.gui.screens.Screen;
 final class World {
     private static final Field SCREEN = field("screen");
     private static final Field OVERLAY = field("overlay");
+    private static final Field TARGET = field("mainRenderTarget");
 
     private World() {}
 
@@ -21,6 +23,14 @@ final class World {
 
     static Overlay overlay(Minecraft client) {
         return (Overlay) get(OVERLAY, client);
+    }
+
+    static RenderTarget target(Minecraft client) {
+        return (RenderTarget) get(TARGET, client);
+    }
+
+    static boolean complete(Minecraft client) {
+        return true;
     }
 
     static void submitQueuedWork() {}

@@ -36,6 +36,7 @@ struct Instance {
     ULONGLONG stop_requested; /* tick count, 0 if not stopping */
     ULONGLONG last_cpu, last_wall;
     ULONGLONG next_trim; /* tick count, 0 while the game is loading or visible */
+    unsigned picture_version;
     char *log[LOG_LINES];
     unsigned log_version;
 };
@@ -311,6 +312,12 @@ static void handle_status(Instance *in, const char *json)
     yyjson_doc *doc = yyjson_read(json, strlen(json), 0);
     yyjson_val *root = yyjson_doc_get_root(doc);
     const char *state = yyjson_get_str(yyjson_obj_get(root, "state"));
+    if (yyjson_get_bool(yyjson_obj_get(root, "picture"))) {
+        EnterCriticalSection(&in->lock);
+        in->picture_version++;
+        in->next_trim = 0; /* drawing brought memory back into RAM */
+        LeaveCriticalSection(&in->lock);
+    }
     if (state) {
         static const struct { const char *text; InstanceState state; } map[] = {
             {"loading", ST_LOADING}, {"menu", ST_MENU}, {"connecting", ST_CONNECTING},
@@ -623,6 +630,7 @@ static DWORD WINAPI run_instance(void *arg)
         in->process = in->stdin_wr = in->job = NULL;
         in->pid = 0;
         in->visible = false;
+        in->picture_version = 0;
         LeaveCriticalSection(&in->lock);
         if (wanted || code == 0) {
             set_state(in, ST_STOPPED, "");
@@ -694,6 +702,21 @@ void instance_set_visible(Instance *in, bool visible)
     LeaveCriticalSection(&in->lock);
 }
 
+void instance_request_picture(Instance *in)
+{
+    EnterCriticalSection(&in->lock);
+    if (!in->visible && !in->stop_requested)
+        send_command(in, "picture\n");
+    LeaveCriticalSection(&in->lock);
+}
+
+char *instance_picture(const Instance *in)
+{
+    char *dir = instance_dir(in), *path = str_format("%s\\hydra-picture.png", dir);
+    free(dir);
+    return path;
+}
+
 static ULONGLONG filetime_value(FILETIME t)
 {
     return ((ULONGLONG)t.dwHighDateTime << 32) | t.dwLowDateTime;
@@ -737,6 +760,7 @@ InstanceStatus instance_status(Instance *in)
     s.visible = in->visible;
     s.pid = in->pid;
     s.log_version = in->log_version;
+    s.picture_version = in->picture_version;
     memcpy(s.detail, in->detail, sizeof s.detail);
     if (in->process) {
         trim_hidden_game(in);

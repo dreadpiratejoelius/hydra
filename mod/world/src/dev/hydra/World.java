@@ -1,5 +1,6 @@
 package dev.hydra;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.hydra.mixin.SectionOcclusionGraphAccessor;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -28,6 +29,15 @@ final class World {
 
     static Overlay overlay(Minecraft client) {
         return client.gui.overlay();
+    }
+
+    static RenderTarget target(Minecraft client) {
+        return client.gameRenderer.mainRenderTarget();
+    }
+
+    /** False while chunks are still being built. */
+    static boolean complete(Minecraft client) {
+        return client.level == null || client.levelRenderer.hasRenderedAllSections();
     }
 
     /** The game keeps queueing work, such as animated textures, that normally goes out with each drawn frame. */

@@ -56,10 +56,16 @@ final class LauncherLink {
         switch (command) {
             case "show" -> Headless.show(client);
             case "hide" -> Headless.hide(client);
+            case "picture" -> Headless.takePicture(client);
             case "stop" -> client.stop();
             default -> LOGGER.warn("Unknown launcher command: {}", command);
         }
         report(client);
+    }
+
+    /** @param json one line; any thread may send */
+    static void send(String json) {
+        OUT.println("@hydra " + json);
     }
 
     private static void reportStatus() {
@@ -96,6 +102,6 @@ final class LauncherLink {
         } else {
             status.addProperty("state", "menu");
         }
-        OUT.println("@hydra " + status);
+        send(status.toString());
     }
 }

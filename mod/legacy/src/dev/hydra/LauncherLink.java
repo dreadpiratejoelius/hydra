@@ -64,6 +64,9 @@ final class LauncherLink {
             case "hide":
                 Headless.hide(client);
                 break;
+            case "picture":
+                Headless.takePicture(client);
+                break;
             case "stop":
                 client.method_1592();
                 break;
@@ -71,6 +74,11 @@ final class LauncherLink {
                 System.err.println("[Hydra] Unknown launcher command: " + command);
         }
         report(client);
+    }
+
+    /** @param json one line; any thread may send */
+    static void send(String json) {
+        OUT.println("@hydra " + json);
     }
 
     private static void reportStatus() {
@@ -107,7 +115,7 @@ final class LauncherLink {
         } else {
             status.addProperty("state", "menu");
         }
-        OUT.println("@hydra " + status);
+        send(status.toString());
     }
 
     private static void startThread(String name, Runnable task) {

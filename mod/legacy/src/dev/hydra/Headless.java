@@ -44,7 +44,7 @@ public final class Headless {
         }
         class_310 client = class_310.method_1551();
         window();
-        if (visible) {
+        if (visible || Picture.pending()) {
             return false;
         }
         long now = System.nanoTime();
@@ -89,6 +89,7 @@ public final class Headless {
         if (visible) {
             return;
         }
+        Picture.cancel();
         visible = true;
         awaitingFocus = true;
         if (client.method_18506() == null && soundEngine != null) {
@@ -99,9 +100,19 @@ public final class Headless {
         GLFW.glfwFocusWindow(window());
     }
 
+    /** A new picture for the launcher. While visible it has the window itself. */
+    static void takePicture(class_310 client) {
+        if (!visible && client.method_18506() == null) {
+            Picture.request();
+        }
+    }
+
     static void hide(class_310 client) {
         if (!visible) {
             return;
+        }
+        if (client.method_18506() == null) {
+            Picture.takeLastFrame();
         }
         client.field_1729.method_1610();
         class_304.method_1437();

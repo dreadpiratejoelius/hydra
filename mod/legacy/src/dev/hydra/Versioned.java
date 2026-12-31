@@ -1,8 +1,11 @@
 package dev.hydra;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.file.Path;
 import java.util.Optional;
+import java.util.function.Consumer;
 import net.minecraft.class_1297;
 import net.minecraft.class_2802;
 import net.minecraft.class_310;
@@ -77,6 +80,47 @@ final class Versioned {
             return reason == null ? "" : (String) reason.getClass().getMethod("getString").invoke(reason);
         } catch (ReflectiveOperationException e) {
             return "";
+        }
+    }
+
+    /** Hands over a NativeImage of the last frame: at once up to 1.21.4, a few frames later from 1.21.5 on. */
+    static void screenshot(Consumer<Object> then) {
+        class_310 client = class_310.method_1551();
+        try {
+            Object target = class_310.class.getMethod("method_1522").invoke(client);
+            for (Method method : Class.forName("net.minecraft.class_318").getMethods()) {
+                if (!method.getName().equals("method_1663")) {
+                    continue;
+                }
+                Class<?>[] parameters = method.getParameterTypes();
+                if (parameters.length == 1) {
+                    then.accept(method.invoke(null, target));
+                } else if (parameters.length == 2 && parameters[1] == Consumer.class) {
+                    method.invoke(null, target, then);
+                } else if (parameters.length == 3 && parameters[0] == int.class) {
+                    then.accept(method.invoke(null, size(target, "field_1482"), size(target, "field_1481"), target));
+                } else {
+                    continue;
+                }
+                return;
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Could not read the screen", e);
+        }
+        throw new IllegalStateException("No screenshot method in this version");
+    }
+
+    private static int size(Object target, String field) throws ReflectiveOperationException {
+        return target.getClass().getField(field).getInt(target);
+    }
+
+    static void writeAndClose(Object nativeImage, Path file) throws IOException {
+        try (AutoCloseable image = (AutoCloseable) nativeImage) {
+            image.getClass().getMethod("method_4314", Path.class).invoke(image, file);
+        } catch (IOException | RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException(e);
         }
     }
 

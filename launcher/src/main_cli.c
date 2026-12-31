@@ -13,7 +13,7 @@ static int usage(void)
 {
     fputs("hydra-cli list\n"
           "hydra-cli create <name> <version> <player> [server] [heap MB]\n"
-          "hydra-cli run <name>...            then type: show|hide|stop|start|log <name>, or quit\n"
+          "hydra-cli run <name>...            then type: show|hide|stop|start|log|picture <name>, or quit\n"
           "hydra-cli link <name> <Prism account>\n"
           "hydra-cli prism                    lists Prism accounts and instances\n"
           "hydra-cli import <Prism instance> <Prism account>\n"
@@ -105,8 +105,8 @@ static DWORD WINAPI print_status(void *arg)
             Instance *in = instance_at(i);
             InstanceStatus s = instance_status(in);
             if (s.state != ST_STOPPED)
-                printf("status %s | %s | visible=%d | %.0f MB | %.1f%% | %s\n", instance_config(in)->name,
-                       state_text(s.state), s.visible, s.ram_mb, s.cpu_percent, s.detail);
+                printf("status %s | %s | visible=%d | %.0f MB | %.1f%% | %s | picture %u\n", instance_config(in)->name,
+                       state_text(s.state), s.visible, s.ram_mb, s.cpu_percent, s.detail, s.picture_version);
         }
         fflush(stdout);
     } while (WaitForSingleObject(stop, 1000) == WAIT_TIMEOUT);
@@ -138,6 +138,8 @@ static int run(int count, char **names)
             fprintf(stderr, "no such instance\n");
         } else if (strcmp(line, "show") == 0 || strcmp(line, "hide") == 0) {
             instance_set_visible(in, line[0] == 's');
+        } else if (strcmp(line, "picture") == 0) {
+            instance_request_picture(in);
         } else if (strcmp(line, "stop") == 0) {
             instance_stop(in);
         } else if (strcmp(line, "start") == 0) {

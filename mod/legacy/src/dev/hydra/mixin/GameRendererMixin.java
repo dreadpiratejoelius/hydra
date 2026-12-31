@@ -1,6 +1,7 @@
 package dev.hydra.mixin;
 
 import dev.hydra.Headless;
+import dev.hydra.Picture;
 import net.minecraft.class_757;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,6 +17,11 @@ abstract class GameRendererMixin {
         if (Headless.skipFrame()) {
             ci.cancel();
         }
+    }
+
+    @Inject(method = "method_3192", at = @At("RETURN"), remap = false)
+    private void hydra$frameDrawn(CallbackInfo ci) {
+        Picture.frameDrawn();
     }
 
     /** The first boolean says whether to draw the world, in every version. */

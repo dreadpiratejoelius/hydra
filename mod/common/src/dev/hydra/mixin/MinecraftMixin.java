@@ -1,6 +1,7 @@
 package dev.hydra.mixin;
 
 import dev.hydra.Headless;
+import dev.hydra.Picture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Util;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,6 +19,11 @@ abstract class MinecraftMixin {
         if (Headless.skipFrame((Minecraft) (Object) this)) {
             ci.cancel();
         }
+    }
+
+    @Inject(method = "renderFrame", at = @At("RETURN"))
+    private void hydra$frameDrawn(boolean advanceGameTime, CallbackInfo ci) {
+        Picture.frameDrawn();
     }
 
     @Inject(method = "pauseIfInactive", at = @At("HEAD"), cancellable = true)

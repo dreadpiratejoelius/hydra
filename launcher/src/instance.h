@@ -39,6 +39,7 @@ typedef struct {
     unsigned long pid;
     double ram_mb;      /* private memory that is in RAM */
     double cpu_percent; /* of the whole machine, since the last query */
+    unsigned picture_version; /* changes with each new picture; 0 if there is none since it started */
     unsigned log_version; /* changes whenever a log line is added */
 } InstanceStatus;
 
@@ -72,6 +73,9 @@ void instance_stop(Instance *in);
 void instance_set_visible(Instance *in, bool visible);
 /* Also trims hidden games and ends a game that ignored a stop request for too long. Call about once a second. */
 InstanceStatus instance_status(Instance *in);
+/* Asks a hidden game to draw itself unseen and take a new picture. */
+void instance_request_picture(Instance *in);
+char *instance_picture(const Instance *in); /* the picture file; free it */
 char *instance_log(Instance *in); /* recent output; free it */
 
 const char *state_text(InstanceState s);
