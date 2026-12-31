@@ -58,6 +58,7 @@ final class World {
         client.levelRenderer.resetLevelRenderData();
         graph.hydra$loadedChunks().addAll(loadedChunks);
         graph.hydra$emptySections().addAll(emptySections);
+        MenuBackground.release(client);
         client.gameRenderer.resize(RELEASED_BUFFER_SIZE, RELEASED_BUFFER_SIZE);
         // Vulkan only frees memory once the frames that may still use it are done.
         for (int i = 0; i <= FRAMES_IN_FLIGHT; i++) {
