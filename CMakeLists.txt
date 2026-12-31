@@ -84,7 +84,10 @@ endfunction()
 
 # Keep in step with mod_for_version(). 26.x ships with readable names, so plain javac against 26.3 is enough. Classes
 # that 26.3 does not have are declared in stubs, which are compiled against but never packed.
+set(GLFW_STUBS -sourcepath "${CMAKE_SOURCE_DIR}/mod/window-glfw/stubs" -implicit:none)
 hydra_add_mod(26.3 MINECRAFT ">=26.3 <26.5" PARTS common window-sdl world JAVAC --release 25)
+hydra_add_mod(26.2 MINECRAFT "~26.2" PARTS common window-glfw world JAVAC --release 25 ${GLFW_STUBS})
+hydra_add_mod(26.1 MINECRAFT "~26.1" PARTS common window-glfw world-26.1 JAVAC --release 25 ${GLFW_STUBS})
 
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/mod.rc" CONTENT "${MOD_RC}")
 set_source_files_properties("${CMAKE_BINARY_DIR}/mod.rc" PROPERTIES OBJECT_DEPENDS "${MOD_JARS}")
