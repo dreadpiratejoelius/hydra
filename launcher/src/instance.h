@@ -68,7 +68,7 @@ bool instance_running(Instance *in);
 bool instance_start(Instance *in, char err[HY_ERR_MAX]);
 void instance_stop(Instance *in);
 void instance_set_visible(Instance *in, bool visible);
-/* Also ends a game that ignored a stop request for too long. Call about once a second. */
+/* Also trims hidden games and ends a game that ignored a stop request for too long. Call about once a second. */
 InstanceStatus instance_status(Instance *in);
 char *instance_log(Instance *in); /* recent output; free it */
 

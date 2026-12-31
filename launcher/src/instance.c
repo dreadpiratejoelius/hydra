@@ -18,6 +18,9 @@
 /* Loading uses many cores, so more games at once than this only slow each other down. */
 #define LOADING_SLOTS 2
 #define LOADING_TIMEOUT_MS 120000
+/* A hidden game uses little of its memory. The first trim waits until the game has freed what it can by itself. */
+#define TRIM_DELAY_MS 5000
+#define TRIM_INTERVAL_MS 60000
 
 struct Instance {
     InstanceConfig cfg; /* only changes while stopped, from the UI thread */
@@ -31,6 +34,7 @@ struct Instance {
     DWORD pid;
     ULONGLONG stop_requested; /* tick count, 0 if not stopping */
     ULONGLONG last_cpu, last_wall;
+    ULONGLONG next_trim; /* tick count, 0 while the game is loading or visible */
     char *log[LOG_LINES];
     unsigned log_version;
 };
@@ -643,6 +647,7 @@ bool instance_start(Instance *in, char err[HY_ERR_MAX])
     EnterCriticalSection(&in->lock);
     in->stop_requested = 0;
     in->visible = false;
+    in->next_trim = 0;
     LeaveCriticalSection(&in->lock);
     set_state(in, ST_QUEUED, "");
     in->thread = CreateThread(NULL, 0, run_instance, in, 0, NULL);
@@ -682,6 +687,22 @@ static ULONGLONG filetime_value(FILETIME t)
     return ((ULONGLONG)t.dwHighDateTime << 32) | t.dwLowDateTime;
 }
 
+/* Moves the memory a hidden game is not using out of RAM. Windows brings back whatever the game touches again.
+ * Caller holds the lock. */
+static void trim_hidden_game(Instance *in)
+{
+    bool idle = !in->visible && (in->state == ST_IN_WORLD || in->state == ST_MENU || in->state == ST_DISCONNECTED);
+    ULONGLONG now = GetTickCount64();
+    if (!idle) {
+        in->next_trim = 0;
+    } else if (!in->next_trim) {
+        in->next_trim = now + TRIM_DELAY_MS;
+    } else if (now >= in->next_trim) {
+        EmptyWorkingSet(in->process); /* only an optimization, so a failure does not matter */
+        in->next_trim = now + TRIM_INTERVAL_MS;
+    }
+}
+
 InstanceStatus instance_status(Instance *in)
 {
     InstanceStatus s = {0};
@@ -694,6 +715,7 @@ InstanceStatus instance_status(Instance *in)
     s.log_version = in->log_version;
     memcpy(s.detail, in->detail, sizeof s.detail);
     if (in->process) {
+        trim_hidden_game(in);
         PROCESS_MEMORY_COUNTERS_EX mem = {.cb = sizeof mem};
         if (GetProcessMemoryInfo(in->process, (PROCESS_MEMORY_COUNTERS *)&mem, sizeof mem))
             s.ram_mb = (double)mem.PrivateUsage / (1024.0 * 1024.0);
