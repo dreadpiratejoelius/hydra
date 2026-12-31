@@ -31,7 +31,20 @@ hydra.exe  (C, Win32)
 
 ## Mod (`mod/`)
 
-- **Hidden window:** created with SDL's hidden flag.
+One jar per group of versions, all inside `hydra.exe`; `mod_for_version()` picks one. They are put together from:
+
+| Folder | For |
+|---|---|
+| `common` | All of 26.x, compiled against 26.3 |
+| `window-glfw`, `window-sdl` | The game window: 26.1 to 26.2, and 26.3 on |
+| `world-26.1`, `world` | Freeing graphics memory: not done in 26.1, done from 26.2 on |
+| `legacy` | 1.14 to 1.21.11 |
+
+The game's names are scrambled before 26.1. `legacy` uses Fabric's intermediary names, which stay the same from version to
+version, so one jar covers them all. The few names it needs are declared in `stubs/`, which is never packed. What does
+differ is looked up while running, in `Versioned`.
+
+- **Hidden window:** created hidden, and kept that way when the game tries to show it.
 - **No drawing:** once in the world, frames are skipped entirely. Loading screens and menus only advance when drawn,
   so they get up to 10 frames a second. Light updates normally run inside the frame, so the mod runs them itself.
 - **Sounds** are muted and the lost-focus pause menu is disabled while hidden.
@@ -42,12 +55,12 @@ hydra.exe  (C, Win32)
 
 Over the child's standard input and output, so no port is opened and no other program can connect.
 
-- To the game, one per line: `show`, `hide`, `stop`, `connect <server>`
+- To the game, one per line: `show`, `hide`, `stop`
 - From the game, once a second: `@hydra {"state":"in_world","visible":false,...}`. Any other line is log output.
 
 ## Saving memory and load time
 
-- **Hidden games** free the world's meshes and shrink their drawing buffers once in the world, then collect garbage.
+- **Hidden games** (from 26.2) free the world's meshes and shrink their drawing buffers once in the world, then collect garbage.
   View rebuilds them. The audio device is only open while viewing. The renderer's lists of loaded chunks and empty
   sections are kept, because the game only ever sends it changes. How much memory comes back depends on the driver:
   NVIDIA's OpenGL driver keeps nearly all of it, while Vulkan returned about 250 MB of GPU memory and 400 MB of RAM.
@@ -55,10 +68,22 @@ Over the child's standard input and output, so no port is opened and no other pr
   game falls back to OpenGL if Vulkan does not start. Hidden games still submit queued GPU work ten times a second;
   without that, Vulkan memory grows for as long as the game stays hidden.
 - **Low graphics** (per instance) changes `options.txt` when switched on and restores the old values when switched off.
-- **Startup cache:** Java saves prepared classes to `hydra-classes-<mods>.jsa` (about 95 MB) when a game exits, one per
+- **Startup cache** (26.x): Java saves prepared classes to `hydra-classes-<mods>.jsa` (about 95 MB) when a game exits, one per
   set of mods. The first exit after a mod change is slower. The game jar is passed through `fabric.gameJarPath`, because
   Java hangs if it is on the class path while the cache is on.
+- **Save upgrades** (1.14 to 1.19.3): the game prepares its rules for upgrading old worlds at startup, which kept seven
+  cores busy for over a minute. The mod leaves them to be made when needed.
 - **Start queue:** two games load at a time; the rest wait.
+
+## Differences between versions
+
+- **Java:** each version gets the major version it asks for: 8, 16, 17, 21 or 25.
+- **Log4Shell:** 1.14 to 1.18.1 log with a Log4j that can run code found in chat (CVE-2021-44228). Hydra starts them with
+  its own log settings, which never expand messages.
+- **Joining:** up to 1.19.4 the game connects while still loading. The mod does not draw the world until loading is done,
+  because without block models that crashes.
+- **1.16.4 and 1.16.5** ask Mojang whether an account may play multiplayer. Offline accounts have no login to ask with, so
+  for them only, that question is sent nowhere.
 
 ## Accounts
 
@@ -75,6 +100,7 @@ In `%APPDATA%\Hydra`, or `HYDRA_HOME`: `instances\<name>\instance.json`, `instan
 ## Not built yet
 
 - Its own Microsoft login. Online accounts depend on Prism Launcher.
-- Minecraft 26.4.1. The mod must be built and tested separately for each version.
+- Minecraft before 1.14 (no official Fabric), and snapshots.
+- Freeing graphics memory while hidden before 26.2.
 - Lower memory use. The goal is under 700 MB for a hidden account.
 - Automatic reconnect, deleting, duplicating, importing and exporting instances, and installing mods from the launcher.
