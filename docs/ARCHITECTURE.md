@@ -20,6 +20,7 @@ hydra.exe  (C, Win32)
 | `instance` | Saved settings, child processes, status, logs. The only API the front ends use |
 | `options` | The low graphics and Vulkan switches |
 | `prism` | Reads accounts and instances from Prism Launcher. Never writes there |
+| `update` | Finds newer versions on GitHub and downloads the installer |
 | `main_ui` | The window |
 | `main_cli` | Command line, for the build and end-to-end tests |
 
@@ -84,6 +85,12 @@ Over the child's standard input and output, so no port is opened and no other pr
   because without block models that crashes.
 - **1.16.4 and 1.16.5** ask Mojang whether an account may play multiplayer. Offline accounts have no login to ask with, so
   for them only, that question is sent nowhere.
+
+## Updates
+
+Hydra asks GitHub for the latest release of the repository named in `CMakeLists.txt`. The Update button downloads that
+installer, checks it against the SHA-256 GitHub lists, closes Hydra and runs it; the installer then opens the new version.
+The portable copy opens the download page instead. Releases are not signed, so they are as safe as the GitHub account.
 
 ## Accounts
 

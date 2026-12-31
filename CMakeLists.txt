@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(hydra VERSION 0.1.0 LANGUAGES C RC)
+project(hydra VERSION 0.2.0 LANGUAGES C RC)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -14,15 +14,16 @@ FetchContent_Declare(yyjson
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(yyjson)
 
+set(REPOSITORY "dreadpiratejoelius/hydra") # on GitHub; updates come from its releases
 set(MOD_VERSION 26.3) # suggested for new instances; the 26.x mods are compiled against it
 
 add_library(hydra_options INTERFACE)
 target_compile_options(hydra_options INTERFACE /W4 /WX /utf-8 /external:W0)
 target_compile_definitions(hydra_options INTERFACE
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 _CRT_SECURE_NO_WARNINGS
-    HYDRA_GAME_VERSION="${MOD_VERSION}")
+    HYDRA_VERSION="${PROJECT_VERSION}" HYDRA_REPOSITORY="${REPOSITORY}" HYDRA_GAME_VERSION="${MOD_VERSION}")
 
-add_library(hydra_core STATIC launcher/src/util.c launcher/src/game.c launcher/src/instance.c launcher/src/options.c launcher/src/prism.c)
+add_library(hydra_core STATIC launcher/src/util.c launcher/src/game.c launcher/src/instance.c launcher/src/options.c launcher/src/prism.c launcher/src/update.c)
 target_include_directories(hydra_core PUBLIC launcher/src)
 target_link_libraries(hydra_core PUBLIC hydra_options PRIVATE yyjson bcrypt winhttp psapi)
 

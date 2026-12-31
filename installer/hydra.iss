@@ -31,3 +31,11 @@ Name: "{autodesktop}\Hydra"; Filename: "{app}\hydra.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\hydra.exe"; Description: "Open Hydra"; Flags: nowait postinstall skipifsilent
+; Hydra's own Update button installs silently and asks for this.
+Filename: "{app}\hydra.exe"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;

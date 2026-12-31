@@ -39,6 +39,7 @@ bool file_write(const char *path, const void *data, size_t len);
 bool file_copy(const char *from, const char *to);
 
 bool sha1_hex(const void *data, size_t len, char out[41]);
+bool sha256_hex(const void *data, size_t len, char out[65]);
 bool file_sha1_matches(const char *path, const char *expected);
 /* The UUID an offline-mode server gives this player name. */
 bool offline_uuid(const char *name, char out[37]);

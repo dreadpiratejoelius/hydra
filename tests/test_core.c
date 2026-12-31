@@ -1,6 +1,7 @@
 #include "game.h"
 #include "instance.h"
 #include "options.h"
+#include "update.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -35,12 +36,39 @@ static void test_argument_quoting(void)
 
 static void test_strings_and_hashes(void)
 {
-    char hex[41], uuid[37];
+    char hex[41], sha256[65], uuid[37];
     char *s = str_replace("${a}/x/${a}", "${a}", "${a}b");
     CHECK(strcmp(s, "${a}b/x/${a}b") == 0);
     free(s);
     CHECK(sha1_hex("abc", 3, hex) && strcmp(hex, "a9993e364706816aba3e25717850c26c9cd0d89d") == 0);
+    CHECK(sha256_hex("abc", 3, sha256)
+          && strcmp(sha256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") == 0);
     CHECK(offline_uuid("Notch", uuid) && strcmp(uuid, "b50ad385-829d-3141-a216-7e7d7539ba7f") == 0);
+}
+
+static bool parses(const char *tag, const char *file, const char *host, const char *digest, const char *current, Update *u)
+{
+    char *json = str_format("{\"tag_name\":\"%s\",\"assets\":[{\"name\":\"notes.txt\"},{\"name\":\"%s\","
+                            "\"browser_download_url\":\"https://%s/" HYDRA_REPOSITORY "/releases/download/x/y.exe\","
+                            "\"digest\":\"%s\"}]}", tag, file, host, digest);
+    bool ok = update_parse(json, strlen(json), current, u);
+    free(json);
+    return ok;
+}
+
+static void test_update(void)
+{
+    static const char hash[] = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    static const char setup[] = "HydraSetup-0.10.0.exe", host[] = "github.com";
+    Update u = {0};
+    CHECK(parses("v0.10.0", setup, host, hash, "0.9.9", &u) && strcmp(u.version, "0.10.0") == 0
+          && strcmp(u.sha256, hash + 7) == 0);
+    CHECK(!parses("v0.10.0", setup, host, hash, "0.10.0", &u) && !parses("v0.10.0", setup, host, hash, "1.0.0", &u));
+    CHECK(!parses("v0.10.0", "other.exe", host, hash, "0.9.9", &u));
+    CHECK(!parses("v0.10.0", setup, "github.com.example.org", hash, "0.9.9", &u));
+    CHECK(!parses("v0.10.0", setup, host, "sha256:1234", "0.9.9", &u) && !parses("v0.10.0", setup, host, "", "0.9.9", &u));
+    CHECK(!parses("v0.10.0/../x", setup, host, hash, "0.9.9", &u) && !parses("nightly", setup, host, hash, "0.9.9", &u));
+    CHECK(!update_parse("<html>", 6, "0.1.0", &u) && !update_parse("{}", 2, "0.1.0", &u));
 }
 
 static void test_validation(void)
@@ -229,6 +257,7 @@ int main(void)
     instances_init();
     test_argument_quoting();
     test_strings_and_hashes();
+    test_update();
     test_validation();
     test_loopback();
     test_files();

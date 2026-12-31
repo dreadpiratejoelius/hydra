@@ -2,6 +2,7 @@
 #include "game.h"
 #include "instance.h"
 #include "prism.h"
+#include "update.h"
 #include "../res/resource.h"
 
 #include <windows.h>
@@ -12,13 +13,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { ID_LIST = 1000, ID_LOG, ID_NEW, ID_EDIT, ID_START, ID_STOP, ID_VIEW, ID_MODS, ID_IMPORT, ID_IMPORT_FIRST = 2000 };
-enum { WM_IMPORT_DONE = WM_APP + 1 };
-enum { TIMER_REFRESH = 1, REFRESH_MS = 1000 };
+enum { ID_LIST = 1000, ID_LOG, ID_NEW, ID_EDIT, ID_START, ID_STOP, ID_VIEW, ID_MODS, ID_IMPORT, ID_UPDATE, ID_IMPORT_FIRST = 2000 };
+enum { WM_IMPORT_DONE = WM_APP + 1, WM_UPDATE_DONE };
+enum { TIMER_REFRESH = 1, TIMER_UPDATE, REFRESH_MS = 1000, UPDATE_MS = 6 * 60 * 60 * 1000 };
 
 static const struct { int id; const wchar_t *text; } BUTTONS[] = {
     {ID_NEW, L"New"}, {ID_EDIT, L"Edit"}, {ID_START, L"Start"}, {ID_STOP, L"Stop"},
-    {ID_VIEW, L"View"}, {ID_MODS, L"Mods folder"}, {ID_IMPORT, L"Import"}};
+    {ID_VIEW, L"View"}, {ID_MODS, L"Mods folder"}, {ID_IMPORT, L"Import"}, {ID_UPDATE, L"Update"}};
 static const struct { const wchar_t *text; int width; } COLUMNS[] = {
     {L"Name", 130}, {L"Version", 65}, {L"Player", 110}, {L"Server", 130},
     {L"Status", 100}, {L"Details", 230}, {L"RAM", 75}, {L"CPU", 55}};
@@ -40,6 +41,18 @@ static struct {
     bool ok;
     char err[HY_ERR_MAX];
 } g_import;
+
+/* One check or download at a time. The worker only touches this, and the window only reads it once the thread is done. */
+static struct {
+    HANDLE thread;
+    bool downloading;
+    bool found;
+    Update latest;
+    char *installer;
+    char err[HY_ERR_MAX];
+} g_update;
+static char g_new_version[32]; /* empty until a newer version is found */
+static char *g_installer;      /* started once Hydra has closed */
 
 static int px(int v) { return MulDiv(v, g_dpi, 96); }
 
@@ -106,18 +119,25 @@ static void refresh(void)
 
     bool busy = sel && instance_running(sel);
     bool enabled[BUTTON_COUNT] = {true, sel && !busy, sel && !busy, busy && sel_status.state != ST_STOPPING,
-                                  sel_status.pid != 0 && sel_status.state != ST_STOPPING, sel != NULL, g_import.thread == NULL};
+                                  sel_status.pid != 0 && sel_status.state != ST_STOPPING, sel != NULL, g_import.thread == NULL,
+                                  g_import.thread == NULL && g_update.thread == NULL};
     for (int i = 0; i < BUTTON_COUNT; i++)
         if ((IsWindowEnabled(g_buttons[i]) != 0) != enabled[i])
             EnableWindow(g_buttons[i], enabled[i]);
     set_text(g_buttons[4], sel_status.visible ? "Hide" : "View");
 
-    char summary[128];
+    if (*g_new_version && !IsWindowVisible(g_buttons[BUTTON_COUNT - 1]))
+        ShowWindow(g_buttons[BUTTON_COUNT - 1], SW_SHOW);
+
+    char summary[192];
     if (g_import.thread)
         snprintf(summary, sizeof summary, "Importing %s: %ld files, %ld MB copied", g_import.cfg.name,
                  g_import.progress.files, g_import.progress.megabytes);
+    else if (g_update.thread && g_update.downloading)
+        snprintf(summary, sizeof summary, "Downloading Hydra %s", g_new_version);
     else
-        snprintf(summary, sizeof summary, "%d running, %.0f MB in total", running, total);
+        snprintf(summary, sizeof summary, "%d running, %.0f MB in total%s%s%s", running, total,
+                 *g_new_version ? ". Hydra " : "", g_new_version, *g_new_version ? " is available" : "");
     set_text(g_status, summary);
 
     if (sel != g_log_owner || (sel && sel_status.log_version != g_log_version)) {
@@ -298,6 +318,86 @@ static void finish_import(void)
     refresh();
 }
 
+static DWORD WINAPI run_update(void *arg)
+{
+    (void)arg;
+    if (g_update.downloading)
+        g_update.installer = update_download(&g_update.latest, g_update.err);
+    else
+        g_update.found = update_check(&g_update.latest, g_update.err);
+    PostMessageW(g_main, WM_UPDATE_DONE, 0, 0);
+    return 0;
+}
+
+static void start_update(bool download)
+{
+    if (g_update.thread)
+        return;
+    g_update.downloading = download;
+    g_update.installer = NULL;
+    g_update.found = false;
+    g_update.thread = CreateThread(NULL, 0, run_update, NULL, 0, NULL);
+}
+
+/* Asks first if anything is running. False if the user would rather keep it open. */
+static bool close_launcher(const wchar_t *question)
+{
+    int running = 0;
+    for (int i = 0; i < instance_count(); i++)
+        running += instance_running(instance_at(i));
+    if (running && MessageBoxW(g_main, question, L"Hydra", MB_ICONQUESTION | MB_OKCANCEL) != IDOK)
+        return false;
+    if (g_import.thread) {
+        InterlockedExchange(&g_import.progress.cancel, 1);
+        WaitForSingleObject(g_import.thread, INFINITE);
+    }
+    KillTimer(g_main, TIMER_REFRESH);
+    KillTimer(g_main, TIMER_UPDATE);
+    ShowWindow(g_main, SW_HIDE);
+    instances_shutdown();
+    DestroyWindow(g_main);
+    return true;
+}
+
+static void finish_update(void)
+{
+    if (!g_update.thread)
+        return;
+    WaitForSingleObject(g_update.thread, INFINITE);
+    CloseHandle(g_update.thread);
+    g_update.thread = NULL;
+    if (g_update.found) {
+        snprintf(g_new_version, sizeof g_new_version, "%s", g_update.latest.version);
+    } else if (g_update.downloading && !g_update.installer) {
+        show_error(g_main, g_update.err);
+    } else if (g_update.installer) {
+        /* An import may have started during the download, and closing would cancel it. */
+        g_installer = g_update.installer;
+        if (!g_import.thread && close_launcher(L"Updating stops every running instance. Update now?"))
+            return;
+        free(g_installer);
+        g_installer = NULL;
+    }
+    refresh();
+}
+
+/* The installer refuses to run while Hydra is open, so this comes last. It opens Hydra again when it is done. */
+static void run_installer(void)
+{
+    char *text = str_format("\"%s\" /SILENT /NORESTART /RELAUNCH=1", g_installer);
+    wchar_t *command = to_wide(text);
+    STARTUPINFOW si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    if (CreateProcessW(NULL, command, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    } else {
+        MessageBoxW(NULL, L"The update could not be started. Open Hydra to try again.", L"Hydra", MB_ICONWARNING);
+    }
+    free(command);
+    free(text);
+}
+
 static void on_command(int id)
 {
     Instance *in = selected();
@@ -306,6 +406,11 @@ static void on_command(int id)
         open_dialog(NULL);
     } else if (id == ID_IMPORT) {
         choose_import();
+    } else if (id == ID_UPDATE) {
+        if (update_can_install())
+            start_update(true);
+        else
+            ShellExecuteW(g_main, L"open", L"" UPDATE_PAGE, NULL, NULL, SW_SHOWNORMAL);
     } else if (in) {
         switch (id) {
         case ID_EDIT: open_dialog(in); break;
@@ -336,6 +441,7 @@ static void create_controls(HWND hwnd)
                                        0, 0, 0, 0, hwnd, (HMENU)(INT_PTR)BUTTONS[i].id, inst, NULL);
         SendMessageW(g_buttons[i], WM_SETFONT, (WPARAM)g_font, 0);
     }
+    ShowWindow(g_buttons[BUTTON_COUNT - 1], SW_HIDE); /* until there is an update */
     g_list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
                              WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
                              0, 0, 0, 0, hwnd, (HMENU)ID_LIST, inst, NULL);
@@ -371,6 +477,8 @@ static LRESULT CALLBACK main_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         g_main = hwnd;
         create_controls(hwnd);
         SetTimer(hwnd, TIMER_REFRESH, REFRESH_MS, NULL);
+        SetTimer(hwnd, TIMER_UPDATE, UPDATE_MS, NULL);
+        start_update(false);
         refresh();
         return 0;
     case WM_SIZE:
@@ -380,8 +488,14 @@ static LRESULT CALLBACK main_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_IMPORT_DONE:
         finish_import();
         return 0;
+    case WM_UPDATE_DONE:
+        finish_update();
+        return 0;
     case WM_TIMER:
-        refresh();
+        if (wp == TIMER_UPDATE)
+            start_update(false);
+        else
+            refresh();
         return 0;
     case WM_COMMAND:
         if (HIWORD(wp) == BN_CLICKED)
@@ -399,23 +513,9 @@ static LRESULT CALLBACK main_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     }
-    case WM_CLOSE: {
-        int running = 0;
-        for (int i = 0; i < instance_count(); i++)
-            running += instance_running(instance_at(i));
-        if (running && MessageBoxW(hwnd, L"Closing Hydra stops every running instance. Close it?", L"Hydra",
-                                   MB_ICONQUESTION | MB_OKCANCEL) != IDOK)
-            return 0;
-        if (g_import.thread) {
-            InterlockedExchange(&g_import.progress.cancel, 1);
-            WaitForSingleObject(g_import.thread, INFINITE);
-        }
-        KillTimer(hwnd, TIMER_REFRESH);
-        ShowWindow(hwnd, SW_HIDE);
-        instances_shutdown();
-        DestroyWindow(hwnd);
+    case WM_CLOSE:
+        close_launcher(L"Closing Hydra stops every running instance. Close it?");
         return 0;
-    }
     case WM_DESTROY:
         PostQuitMessage(0);
         return 0;
@@ -428,7 +528,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
     (void)prev;
     (void)args;
     /* Two launchers would fight over the same instances. */
-    CreateMutexW(NULL, FALSE, L"Local\\HydraLauncher");
+    HANDLE only = CreateMutexW(NULL, FALSE, L"Local\\HydraLauncher");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         HWND other = FindWindowW(L"HydraMain", NULL);
         if (other)
@@ -439,12 +539,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
     InitCommonControlsEx(&icc);
     g_dpi = (int)GetDpiForSystem();
     instances_init();
+    update_clean_up();
 
     WNDCLASSW wc = {.lpfnWndProc = main_proc, .hInstance = inst, .lpszClassName = L"HydraMain",
                     .hCursor = LoadCursorW(NULL, IDC_ARROW), .hIcon = LoadIconW(NULL, IDI_APPLICATION),
                     .hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1)};
     RegisterClassW(&wc);
-    HWND hwnd = CreateWindowExW(0, L"HydraMain", L"Hydra", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+    HWND hwnd = CreateWindowExW(0, L"HydraMain", L"Hydra " HYDRA_VERSION, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                                 CW_USEDEFAULT, CW_USEDEFAULT, px(960), px(600), NULL, NULL, inst, NULL);
     if (!hwnd)
         return 1;
@@ -455,6 +556,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+    }
+    if (g_installer) {
+        if (only)
+            CloseHandle(only);
+        run_installer();
     }
     return (int)msg.wParam;
 }

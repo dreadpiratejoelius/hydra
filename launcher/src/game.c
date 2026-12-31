@@ -558,7 +558,7 @@ char *game_command_line(const LaunchSpec *spec, char err[HY_ERR_MAX])
     const Var vars[] = {
         {"${natives_directory}", natives},
         {"${launcher_name}", "Hydra"},
-        {"${launcher_version}", "0.1"},
+        {"${launcher_version}", HYDRA_VERSION},
         {"${classpath}", cp},
         {"${auth_player_name}", spec->username},
         {"${version_name}", spec->version},

@@ -258,14 +258,24 @@ static bool hash(BCRYPT_ALG_HANDLE alg, const void *data, size_t len, unsigned c
         && BCRYPT_SUCCESS(BCryptHash(alg, NULL, 0, (PUCHAR)data, (ULONG)len, out, out_len));
 }
 
-bool sha1_hex(const void *data, size_t len, char out[41])
+static bool hash_hex(BCRYPT_ALG_HANDLE alg, const void *data, size_t len, char *out, ULONG hash_len)
 {
-    unsigned char h[20];
-    if (!hash(BCRYPT_SHA1_ALG_HANDLE, data, len, h, sizeof h))
+    unsigned char h[32];
+    if (!hash(alg, data, len, h, hash_len))
         return false;
-    for (int i = 0; i < 20; i++)
+    for (ULONG i = 0; i < hash_len; i++)
         snprintf(out + i * 2, 3, "%02x", h[i]);
     return true;
+}
+
+bool sha1_hex(const void *data, size_t len, char out[41])
+{
+    return hash_hex(BCRYPT_SHA1_ALG_HANDLE, data, len, out, 20);
+}
+
+bool sha256_hex(const void *data, size_t len, char out[65])
+{
+    return hash_hex(BCRYPT_SHA256_ALG_HANDLE, data, len, out, 32);
 }
 
 bool file_sha1_matches(const char *path, const char *expected)
@@ -304,7 +314,7 @@ static BOOL CALLBACK open_session(PINIT_ONCE once, void *param, void **session)
 {
     (void)once;
     (void)param;
-    *session = WinHttpOpen(L"Hydra/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0);
+    *session = WinHttpOpen(L"Hydra/" HYDRA_VERSION, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0);
     return *session != NULL;
 }
 
