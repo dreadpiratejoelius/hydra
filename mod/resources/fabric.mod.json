@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "hydra",
+  "version": "0.1.0",
+  "name": "Hydra",
+  "description": "Runs the client headless and lets the Hydra launcher show and control it.",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.hydra.HydraClient"] },
+  "mixins": ["hydra.mixins.json"],
+  "depends": { "fabricloader": ">=0.20.1", "minecraft": "26.3" }
+}

@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.hydra.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["MinecraftMixin", "SoundManagerMixin", "WindowMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

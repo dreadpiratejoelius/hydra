@@ -1,0 +1,168 @@
+#include "game.h"
+#include "instance.h"
+
+#include <windows.h>
+#include <shellapi.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int g_failed;
+#define CHECK(x) ((x) ? (void)0 : (void)(g_failed++, printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #x)))
+
+static void test_argument_quoting(void)
+{
+    static const char *const args[] = {"plain", "", "two words", "C:\\dir with space\\", "say \"hi\"",
+                                       "a\\\\\"b", " leading and trailing ", "tail\\"};
+    StrBuf cmd = {0};
+    int count = 0;
+    sb_append_arg(&cmd, "x.exe");
+    for (size_t i = 0; i < sizeof args / sizeof *args; i++)
+        sb_append_arg(&cmd, args[i]);
+    wchar_t *w = to_wide(cmd.data), **parsed = CommandLineToArgvW(w, &count);
+    CHECK(count == (int)(sizeof args / sizeof *args) + 1);
+    for (int i = 1; parsed && i < count; i++) {
+        char *back = from_wide(parsed[i]);
+        CHECK(strcmp(back, args[i - 1]) == 0);
+        free(back);
+    }
+    LocalFree(parsed);
+    free(w);
+    sb_free(&cmd);
+}
+
+static void test_strings_and_hashes(void)
+{
+    char hex[41], uuid[37];
+    char *s = str_replace("${a}/x/${a}", "${a}", "${a}b");
+    CHECK(strcmp(s, "${a}b/x/${a}b") == 0);
+    free(s);
+    CHECK(sha1_hex("abc", 3, hex) && strcmp(hex, "a9993e364706816aba3e25717850c26c9cd0d89d") == 0);
+    CHECK(offline_uuid("Notch", uuid) && strcmp(uuid, "b50ad385-829d-3141-a216-7e7d7539ba7f") == 0);
+}
+
+static void test_validation(void)
+{
+    CHECK(valid_instance_name("My alt-2"));
+    CHECK(!valid_instance_name("") && !valid_instance_name("..") && !valid_instance_name("a/b"));
+    CHECK(!valid_instance_name("NUL") && !valid_instance_name("com1") && !valid_instance_name("trail "));
+    CHECK(valid_username("Player_1") && !valid_username("ab") && !valid_username("has space"));
+    CHECK(valid_version("26.4.1") && !valid_version("..\\x") && !valid_version("26..3"));
+    CHECK(valid_server("localhost:25565") && !valid_server("a b") && !valid_server("--demo"));
+}
+
+static void test_loopback(void)
+{
+    CHECK(is_loopback_server("localhost") && is_loopback_server("LOCALHOST:1"));
+    CHECK(is_loopback_server("127.0.0.1:25565") && is_loopback_server("127.8.9.1"));
+    CHECK(is_loopback_server("[::1]") && is_loopback_server("[::1]:25565"));
+    CHECK(!is_loopback_server("127.0.0.1.example.com") && !is_loopback_server("localhost.example.com"));
+    CHECK(!is_loopback_server("10.0.0.1") && !is_loopback_server("[::1]x") && !is_loopback_server("127.1"));
+}
+
+static void test_files(void)
+{
+    char *path = str_format("%s\\t\\deep\\file.txt", hydra_home()), *data;
+    size_t len = 0;
+    CHECK(file_write(path, "abc", 3) && file_write(path, "abcd", 4));
+    data = file_read(path, &len);
+    CHECK(data && len == 4 && strcmp(data, "abcd") == 0);
+    CHECK(file_sha1_matches(path, "81FE8BFE87576C3ECB22426F8E57847382917ACF"));
+    CHECK(!file_sha1_matches(path, "a9993e364706816aba3e25717850c26c9cd0d89d"));
+    free(data);
+    free(path);
+}
+
+static void test_java_version(void)
+{
+    static const char release[] = "IMPLEMENTOR=\"x\"\nJAVA_RUNTIME_VERSION=\"21.0.1+2\"\nJAVA_VERSION=\"25.0.3\"\n";
+    char *home = str_format("%s\\jdk", hydra_home()), *path = str_format("%s\\release", home);
+    CHECK(file_write(path, release, sizeof release - 1) && java_major_version(home) == 25);
+    CHECK(java_major_version("Z:\\missing") == 0);
+    free(path);
+    free(home);
+}
+
+static void test_prism(void)
+{
+    char *home = str_format("%s\\prism", hydra_home()), *path, err[HY_ERR_MAX], name[17], *token = NULL;
+    static const char *const files[][2] = {
+        {"accounts.json", "{\"accounts\":["
+            "{\"type\":\"MSA\",\"active\":true,\"entitlement\":{\"ownsMinecraft\":true},\"ygg\":{\"token\":\"good\",\"exp\":99999999999},\"profile\":{\"name\":\"Current\",\"id\":\"0123456789abcdef0123456789abcdef\"}},"
+            "{\"type\":\"MSA\",\"entitlement\":{\"ownsMinecraft\":true},\"ygg\":{\"token\":\"old\",\"exp\":1000},\"profile\":{\"name\":\"Stale\",\"id\":\"1123456789abcdef0123456789abcdef\"}},"
+            "{\"type\":\"MSA\",\"entitlement\":{\"ownsMinecraft\":false},\"ygg\":{\"token\":\"x\",\"exp\":99999999999},\"profile\":{\"name\":\"NoGame\",\"id\":\"2123456789abcdef0123456789abcdef\"}},"
+            "{\"type\":\"Offline\",\"profile\":{\"name\":\"Off\",\"id\":\"3123456789abcdef0123456789abcdef\"}}]}"},
+        {"instances\\My [Pack]!\\mmc-pack.json", "{\"components\":[{\"uid\":\"net.minecraft\",\"version\":\"26.3\"},{\"uid\":\"net.fabricmc.fabric-loader\"}]}"},
+        {"instances\\My [Pack]!\\instance.cfg", "[General]\nOverrideMemory=true\nMaxMemAlloc=6144\n"},
+        {"instances\\My [Pack]!\\minecraft\\mods\\a.jar", "jar"},
+        {"instances\\My [Pack]!\\minecraft\\logs\\latest.log", "log"},
+        {"instances\\My [Pack]!\\minecraft\\config\\logs\\keep.txt", "keep"},
+        {"instances\\Forged\\mmc-pack.json", "{\"components\":[{\"uid\":\"net.minecraft\",\"version\":\"26.3\"},{\"uid\":\"net.minecraftforge\"}]}"}};
+    for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+        path = str_format("%s\\%s", home, files[i][0]);
+        CHECK(file_write(path, files[i][1], strlen(files[i][1])));
+        free(path);
+    }
+    wchar_t *whome = to_wide(home);
+    SetEnvironmentVariableW(L"HYDRA_PRISM", whome);
+    free(whome);
+
+    PrismAccount a[8];
+    CHECK(prism_accounts(a, 8) == 2 && a[0].active && !a[0].expired && a[1].expired);
+    CHECK(prism_login(a[0].uuid, name, &token, err) && strcmp(name, "Current") == 0 && strcmp(token, "good") == 0);
+    secret_free(token);
+    CHECK(!prism_login(a[1].uuid, name, &token, err) && !token && strstr(err, "expired"));
+    CHECK(!prism_login("2123456789abcdef0123456789abcdef", name, &token, err) && !token);
+
+    static PrismInstance in[8];
+    int n = prism_instances(in, 8), pack = n == 2 && in[0].unsupported ? 1 : 0;
+    CHECK(n == 2 && !in[pack].unsupported && in[!pack].unsupported);
+    InstanceConfig c;
+    config_from_prism(&in[pack], &c);
+    CHECK(strcmp(c.name, "My Pack") == 0 && c.max_heap_mb == 2048 && !config_problem(&c));
+    char *to = str_format("%s\\copied", home);
+    CopyProgress p = {0};
+    CHECK(prism_copy(&in[pack], to, &p, err) && p.files == 2 && p.skipped == 0);
+    path = str_format("%s\\config\\logs\\keep.txt", to);
+    CHECK(file_exists(path));
+    free(path);
+    path = str_format("%s\\logs", to);
+    CHECK(!file_exists(path));
+    free(path);
+    free(to);
+    free(home);
+}
+
+static void test_instances(void)
+{
+    char err[HY_ERR_MAX] = "", name[49];
+    snprintf(name, sizeof name, "test %lu", GetCurrentProcessId());
+    InstanceConfig c = {.version = "26.3", .username = "Tester", .server = "localhost", .max_heap_mb = 1024};
+    snprintf(c.name, sizeof c.name, "%s", name);
+    Instance *in = instance_create(&c, err);
+    CHECK(in && instance_find(name) == in);
+    CHECK(!instance_create(&c, err));
+    snprintf(c.server, sizeof c.server, "play.example.com");
+    CHECK(in && !instance_update(in, &c, err) && strstr(err, "Offline accounts"));
+    snprintf(c.account, sizeof c.account, "0123456789abcdef0123456789abcdef");
+    CHECK(in && instance_update(in, &c, err)); /* a linked account may join any server */
+    c.server[0] = c.account[0] = '\0';
+    CHECK(in && instance_update(in, &c, err) && *instance_config(in)->server == '\0');
+    CHECK(in && !instance_running(in) && instance_status(in).state == ST_STOPPED);
+}
+
+int main(void)
+{
+    instances_init();
+    test_argument_quoting();
+    test_strings_and_hashes();
+    test_validation();
+    test_loopback();
+    test_files();
+    test_java_version();
+    test_prism();
+    test_instances();
+    printf(g_failed ? "%d checks failed\n" : "all checks passed\n", g_failed);
+    return g_failed != 0;
+}

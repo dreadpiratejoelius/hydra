@@ -1,0 +1,7 @@
+#define IDD_INSTANCE 100
+#define IDC_NAME 101
+#define IDC_VERSION 102
+#define IDC_USERNAME 103
+#define IDC_SERVER 104
+#define IDC_HEAP 105
+#define IDC_ACCOUNT_HINT 106

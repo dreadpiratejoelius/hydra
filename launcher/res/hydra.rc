@@ -1,0 +1,22 @@
+#include <windows.h>
+#include "resource.h"
+
+IDD_INSTANCE DIALOGEX 0, 0, 230, 138
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Instance"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "Name", -1, 8, 11, 70, 9
+    EDITTEXT IDC_NAME, 82, 9, 140, 13, ES_AUTOHSCROLL
+    LTEXT "Minecraft version", -1, 8, 29, 70, 9
+    EDITTEXT IDC_VERSION, 82, 27, 140, 13, ES_AUTOHSCROLL
+    LTEXT "Player name", -1, 8, 47, 70, 9
+    COMBOBOX IDC_USERNAME, 82, 45, 140, 160, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Join server (optional)", -1, 8, 65, 72, 9
+    EDITTEXT IDC_SERVER, 82, 63, 140, 13, ES_AUTOHSCROLL
+    LTEXT "Java memory (MB)", -1, 8, 83, 70, 9
+    EDITTEXT IDC_HEAP, 82, 81, 50, 13, ES_AUTOHSCROLL | ES_NUMBER
+    LTEXT "Accounts come from Prism. Any other name is offline.", IDC_ACCOUNT_HINT, 8, 101, 214, 9
+    DEFPUSHBUTTON "Save", IDOK, 118, 115, 50, 15
+    PUSHBUTTON "Cancel", IDCANCEL, 172, 115, 50, 15
+END

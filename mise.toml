@@ -1,0 +1,26 @@
+min_version = "2026.12.0"
+
+[tools]
+# Build system; drives MSVC through the "Visual Studio 17 2022" generator.
+cmake = "3.31.12"
+# Runs Mojang's data generator and the local test server (26.4.1 needs Java 25).
+java = "temurin-25.0.5.1+2.0.LTS"
+
+[tasks.configure]
+run = 'cmake -S . -B build -G "Visual Studio 17 2022" -A x64'
+
+[tasks.build]
+depends = ["configure"]
+run = "cmake --build build --config Release --parallel"
+
+[tasks.test]
+depends = ["build"]
+run = "ctest --test-dir build -C Release --output-on-failure"
+
+[tasks.start]
+depends = ["build"]
+run = '.\build\bin\Release\hydra.exe'
+
+[tasks.package]
+depends = ["test"]
+run = 'powershell -NoProfile -ExecutionPolicy Bypass -File installer\package.ps1'
