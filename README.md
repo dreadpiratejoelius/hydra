@@ -24,6 +24,11 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works and what is mi
 
     mise run package  # tests, then writes build\dist\HydraSetup-<version>.exe and a portable zip
 
+    mise run release  # the same, then publishes it on GitHub
+
+Before a release, raise the version in `CMakeLists.txt` and commit. Installed copies look for a new version when they open
+and every six hours, and then show an **Update** button. Nothing is installed until it is clicked.
+
 The other PC needs 64-bit Windows 10 or 11, and each Minecraft version it will use run once in the official launcher.
 Hydra downloads Fabric and, if needed, Mojang's Java runtime on the first start. No Mojang files are included in the package.
 Uninstalling keeps instances in `%APPDATA%\Hydra`.

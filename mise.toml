@@ -24,3 +24,7 @@ run = '.\build\bin\Release\hydra.exe'
 [tasks.package]
 depends = ["test"]
 run = 'powershell -NoProfile -ExecutionPolicy Bypass -File installer\package.ps1'
+
+[tasks.release]
+depends = ["package"]
+run = 'powershell -NoProfile -ExecutionPolicy Bypass -File installer\release.ps1'
