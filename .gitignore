@@ -1,3 +1,29 @@
+# Build output
 /build/
 /run/
+
+# Logs and crash dumps
 *.log
+*.dmp
+hs_err_pid*
+replay_pid*
+
+# Editors and local settings
+.vs/
+.vscode/
+.idea/
+*.user
+CMakeUserPresets.json
+mise.local.toml
+.claude/settings.local.json
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Never commit logins
+accounts.json
+.env
+
+# Personal notes
+/hydra-prompt.md
