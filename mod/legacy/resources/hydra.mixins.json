@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.hydra.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "client": ["DataFixerBuilderMixin", "GameRendererMixin", "MinecraftMixin", "SoundEngineMixin", "SoundManagerMixin", "WindowMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
