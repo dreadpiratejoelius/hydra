@@ -487,6 +487,34 @@ static char *find_java(yyjson_val *game, const LaunchSpec *spec, int *java_major
     return exe;
 }
 
+/* Written fresh each time, so an edited copy cannot switch the protection off. */
+static char *log_config(void)
+{
+    static const char xml[] =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<Configuration status=\"WARN\">\n"
+        "  <Appenders>\n"
+        "    <Console name=\"Console\" target=\"SYSTEM_OUT\">\n"
+        "      <PatternLayout pattern=\"[%d{HH:mm:ss}] [%t/%level]: %msg{nolookups}%n\"/>\n"
+        "    </Console>\n"
+        "    <RollingRandomAccessFile name=\"File\" fileName=\"logs/latest.log\""
+        " filePattern=\"logs/%d{yyyy-MM-dd}-%i.log.gz\">\n"
+        "      <PatternLayout pattern=\"[%d{HH:mm:ss}] [%t/%level]: %msg{nolookups}%n\"/>\n"
+        "      <Policies><TimeBasedTriggeringPolicy/><OnStartupTriggeringPolicy/></Policies>\n"
+        "    </RollingRandomAccessFile>\n"
+        "  </Appenders>\n"
+        "  <Loggers>\n"
+        "    <Root level=\"info\"><AppenderRef ref=\"Console\"/><AppenderRef ref=\"File\"/></Root>\n"
+        "  </Loggers>\n"
+        "</Configuration>\n";
+    char *path = str_format("%s\\log4j2-safe.xml", hydra_home());
+    if (!file_write(path, xml, sizeof xml - 1)) {
+        free(path);
+        return NULL;
+    }
+    return path;
+}
+
 /* Before 1.20 the game took the address in two parts. The server string has been through valid_server(). */
 static void add_server_arguments(StrBuf *cmd, const char *server)
 {
@@ -559,6 +587,22 @@ char *game_command_line(const LaunchSpec *spec, char err[HY_ERR_MAX])
     sb_append_arg(&cmd, heap);
     if (java_major >= 18)
         sb_append_arg(&cmd, "-XX:+UseStringDeduplication");
+    if (number && number <= VERSION(1, 18, 1)) {
+        /* These versions log with a Log4j that runs code found in chat messages (CVE-2021-44228). The setting covers
+         * Log4j 2.10 and later, and the file covers older ones by never expanding a message. */
+        char *config = log_config(), *config_arg = str_format("-Dlog4j.configurationFile=%s", config ? config : "");
+        if (config) {
+            sb_append_arg(&cmd, "-Dlog4j2.formatMsgNoLookups=true");
+            sb_append_arg(&cmd, config_arg);
+        }
+        free(config_arg);
+        free(config);
+        if (!config) {
+            snprintf(err, HY_ERR_MAX, "Could not write the log settings that keep Minecraft %s safe", spec->version);
+            sb_free(&cmd);
+            goto done;
+        }
+    }
     if (!spec->access_token && (number == VERSION(1, 16, 4) || number == VERSION(1, 16, 5))) {
         /* These two ask Mojang whether the account may play multiplayer. An offline account has nothing to ask with,
          * and it can only join servers on this PC, so send the question nowhere. The others skip it by themselves. */
