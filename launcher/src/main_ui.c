@@ -148,7 +148,7 @@ static INT_PTR CALLBACK instance_dialog(HWND dlg, UINT msg, WPARAM wp, LPARAM lp
 {
     if (msg == WM_INITDIALOG) {
         Instance *in = (Instance *)lp;
-        InstanceConfig c = {.version = "26.3", .server = "localhost", .max_heap_mb = 1024, .vulkan = true};
+        InstanceConfig c = {.version = HYDRA_GAME_VERSION, .server = "localhost", .max_heap_mb = 1024, .vulkan = true};
         SetWindowLongPtrW(dlg, GWLP_USERDATA, lp);
         SetWindowTextW(dlg, in ? L"Edit instance" : L"New instance");
         if (in)

@@ -200,6 +200,8 @@ void config_from_prism(const PrismInstance *p, InstanceConfig *c)
 Instance *instance_create(const InstanceConfig *cfg, char err[HY_ERR_MAX])
 {
     const char *problem = config_problem(cfg);
+    if (!problem && !mod_for_version(cfg->version))
+        problem = "Hydra supports Minecraft " SUPPORTED_VERSIONS ".";
     char *path = config_path(cfg->name);
     Instance *in = NULL;
     if (problem)
@@ -223,6 +225,8 @@ Instance *instance_create(const InstanceConfig *cfg, char err[HY_ERR_MAX])
 bool instance_update(Instance *in, const InstanceConfig *cfg, char err[HY_ERR_MAX])
 {
     const char *problem = config_problem(cfg);
+    if (!problem && !mod_for_version(cfg->version))
+        problem = "Hydra supports Minecraft " SUPPORTED_VERSIONS ".";
     if (!problem && instance_running(in))
         problem = "Stop the instance before changing it.";
     if (!problem && strcmp(cfg->name, in->cfg.name) != 0)
@@ -421,7 +425,12 @@ static bool spawn_game(Instance *in, const char *cmd, const char *dir, HANDLE *o
 /* hydra.exe carries the mod inside itself; the command-line tool reads it from the file next to it. */
 static bool install_mod(const char *version, const char *to, char err[HY_ERR_MAX])
 {
-    char *id = str_format("MOD_%s", version);
+    const char *build = mod_for_version(version);
+    if (!build) {
+        snprintf(err, HY_ERR_MAX, "Hydra does not support Minecraft %s", version);
+        return false;
+    }
+    char *id = str_format("MOD_%s", build);
     for (char *p = id; *p; p++)
         if (*p == '.' || *p == '-')
             *p = '_';
@@ -440,7 +449,7 @@ static bool install_mod(const char *version, const char *to, char err[HY_ERR_MAX
     if (n > 0 && n < MAX_PATH) {
         char *exe = from_wide(wexe);
         *strrchr(exe, '\\') = '\0';
-        char *from = str_format("%s\\hydra-mod-%s.jar", exe, version);
+        char *from = str_format("%s\\hydra-mod-%s.jar", exe, build);
         char *jar = file_read(from, &len);
         found = jar != NULL;
         ok = found && ((sha1_hex(jar, len, sum) && file_sha1_matches(to, sum)) || file_write(to, jar, len));
@@ -449,7 +458,7 @@ static bool install_mod(const char *version, const char *to, char err[HY_ERR_MAX
         free(exe);
     }
     if (!found)
-        snprintf(err, HY_ERR_MAX, "Hydra does not support Minecraft %s yet", version);
+        snprintf(err, HY_ERR_MAX, "The Hydra mod for Minecraft %s is missing", version);
     else if (!ok)
         snprintf(err, HY_ERR_MAX, "Could not write %s", to);
     return ok;
@@ -468,7 +477,9 @@ static bool prepare_game_dir(const InstanceConfig *cfg, const char *dir, char er
         snprintf(err, HY_ERR_MAX, "Could not write %s", options);
         ok = false;
     }
-    ok = ok && options_set_low_graphics(dir, cfg->low_graphics, err) && options_set_vulkan(dir, cfg->vulkan, err);
+    ok = ok && options_set_low_graphics(dir, cfg->low_graphics, err);
+    if (ok && version_number(cfg->version) >= VERSION(26, 2, 0)) /* older versions only have OpenGL */
+        ok = options_set_vulkan(dir, cfg->vulkan, err);
     free(options);
     free(mod);
     return ok;

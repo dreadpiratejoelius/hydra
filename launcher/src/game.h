@@ -30,6 +30,13 @@ char *game_classpath(const char *version, char err[HY_ERR_MAX]);
 /* Builds the full command line. NULL on failure. */
 char *game_command_line(const LaunchSpec *spec, char err[HY_ERR_MAX]);
 
+/* Sorts versions: 1.21.11 -> 0x01150B, 26.3 -> 0x1A0300. 0 for snapshots and anything else that is not a release. */
+int version_number(const char *version);
+#define VERSION(a, b, c) ((a) << 16 | (b) << 8 | (c))
+/* Which build of the Hydra mod fits, or NULL if none does. */
+const char *mod_for_version(const char *version);
+#define SUPPORTED_VERSIONS "1.14 to 1.21.11 and 26.1 to 26.4"
+
 /* The major version in a Java home's "release" file, or 0. */
 int java_major_version(const char *home);
 

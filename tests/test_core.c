@@ -134,6 +134,24 @@ static void test_vulkan(void)
     free(dir);
 }
 
+static void test_versions(void)
+{
+    CHECK(version_number("1.21.11") == VERSION(1, 21, 11) && version_number("26.3") == VERSION(26, 3, 0));
+    CHECK(version_number("1.9") < version_number("1.14") && version_number("1.21.11") < version_number("26.1"));
+    CHECK(!version_number("26.4-snapshot-5") && !version_number("1.21.") && !version_number("23w14a") && !version_number(""));
+    CHECK(strcmp(mod_for_version("1.14"), "legacy") == 0 && strcmp(mod_for_version("1.21.11"), "legacy") == 0);
+    CHECK(strcmp(mod_for_version("26.1.2"), "26.1") == 0 && strcmp(mod_for_version("26.2"), "26.2") == 0);
+    CHECK(strcmp(mod_for_version("26.3"), "26.3") == 0 && strcmp(mod_for_version("26.4.1"), "26.3") == 0);
+    CHECK(!mod_for_version("26.5"));
+    CHECK(!mod_for_version("1.13.2") && !mod_for_version("1.21.12") && !mod_for_version("1.8.9"));
+
+    char *home = str_format("%s\\java8", hydra_home()), *release = str_format("%s\\release", home);
+    CHECK(file_write(release, "JAVA_VERSION=\"1.8.0_51\"\n", 24) && java_major_version(home) == 8);
+    CHECK(file_write(release, "JAVA_VERSION=\"21.0.7\"\n", 22) && java_major_version(home) == 21);
+    free(release);
+    free(home);
+}
+
 static void test_prism(void)
 {
     char *home = str_format("%s\\prism", hydra_home()), *path, err[HY_ERR_MAX], name[17], *token = NULL;
@@ -213,6 +231,7 @@ int main(void)
     test_java_version();
     test_low_graphics();
     test_vulkan();
+    test_versions();
     test_prism();
     test_instances();
     printf(g_failed ? "%d checks failed\n" : "all checks passed\n", g_failed);

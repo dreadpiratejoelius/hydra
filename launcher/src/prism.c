@@ -134,8 +134,8 @@ static bool read_instance(const char *folder, PrismInstance *out)
         out->unsupported = "not Fabric";
     else if (!valid_version(out->version))
         out->unsupported = "no Minecraft version";
-    else if (strcmp(out->version, HYDRA_GAME_VERSION) != 0)
-        out->unsupported = "Hydra needs " HYDRA_GAME_VERSION;
+    else if (!mod_for_version(out->version))
+        out->unsupported = "version not supported";
     bool ok = doc != NULL;
     yyjson_doc_free(doc);
     free(text);
