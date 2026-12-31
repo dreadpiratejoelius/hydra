@@ -1,5 +1,7 @@
 #include "options.h"
 
+#include "game.h"
+
 #include <windows.h>
 
 #include <stdio.h>
@@ -12,9 +14,20 @@ static const char *const LOW[][2] = {
     {"cutoutLeaves", "false"},      {"particles", "2"},            {"mipmapLevels", "0"},
     {"maxAnisotropyBit", "1"},      {"biomeBlendRadius", "0"},     {"entityDistanceScaling", "0.5"},
     {"weatherRadius", "3"},         {"chunkSectionFadeInTime", "0.0"}, {"vignette", "false"},
-    {"menuBackgroundBlurriness", "0"}, {"improvedTransparency", "false"}, {"graphicsPreset", "\"custom\""},
+    {"menuBackgroundBlurriness", "0"}, {"improvedTransparency", "false"},
+    {"graphicsMode", "0"},          {"fancyGraphics", "false"},    {"graphicsPreset", "\"custom\""},
 };
 #define LOW_COUNT (sizeof LOW / sizeof *LOW)
+
+/* Two settings used to be written another way. The game ignores settings it does not know. */
+static const char *low_value(size_t i, int version)
+{
+    if (version && version < VERSION(1, 19, 0) && strcmp(LOW[i][0], "renderClouds") == 0)
+        return "false";
+    if (version && version < VERSION(1, 19, 4) && strcmp(LOW[i][0], "ao") == 0)
+        return "0";
+    return LOW[i][1];
+}
 
 /* Finds "key:" at the start of a line. Returns the line and its length without the line ending. */
 static const char *find_line(const char *text, const char *key, size_t *len)
@@ -59,7 +72,7 @@ static char *set_line(char *text, const char *key, const char *value)
     return sb.data;
 }
 
-bool options_set_low_graphics(const char *game_dir, bool on, char err[HY_ERR_MAX])
+bool options_set_low_graphics(const char *game_dir, bool on, int version, char err[HY_ERR_MAX])
 {
     char *path = str_format("%s\\options.txt", game_dir);
     char *saved_path = str_format("%s\\hydra-saved-options.txt", game_dir);
@@ -85,7 +98,7 @@ bool options_set_low_graphics(const char *game_dir, bool on, char err[HY_ERR_MAX
         ok = file_write(saved_path, keep.data, keep.len);
         sb_free(&keep);
         for (size_t i = 0; ok && i < LOW_COUNT; i++)
-            text = set_line(text, LOW[i][0], LOW[i][1]);
+            text = set_line(text, LOW[i][0], low_value(i, version));
         ok = ok && file_write(path, text, strlen(text));
     } else {
         for (size_t i = 0; i < LOW_COUNT; i++) {

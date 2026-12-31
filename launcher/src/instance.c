@@ -477,7 +477,7 @@ static bool prepare_game_dir(const InstanceConfig *cfg, const char *dir, char er
         snprintf(err, HY_ERR_MAX, "Could not write %s", options);
         ok = false;
     }
-    ok = ok && options_set_low_graphics(dir, cfg->low_graphics, err);
+    ok = ok && options_set_low_graphics(dir, cfg->low_graphics, version_number(cfg->version), err);
     if (ok && version_number(cfg->version) >= VERSION(26, 2, 0)) /* older versions only have OpenGL */
         ok = options_set_vulkan(dir, cfg->vulkan, err);
     free(options);

@@ -91,21 +91,25 @@ static void test_low_graphics(void)
     char *dir = str_format("%s\\options", hydra_home()), *path = str_format("%s\\options.txt", dir);
     char err[HY_ERR_MAX], *text;
     CHECK(file_write(path, original, sizeof original - 1));
-    CHECK(options_set_low_graphics(dir, false, err)); /* nothing to undo */
-    CHECK(options_set_low_graphics(dir, true, err));
+    CHECK(options_set_low_graphics(dir, false, VERSION(26, 3, 0), err)); /* nothing to undo */
+    CHECK(options_set_low_graphics(dir, true, VERSION(26, 3, 0), err));
     text = file_read(path, NULL);
     CHECK(text && strstr(text, "\nrenderDistance:4\n") && strstr(text, "\nmaxFps:30\n") && strstr(text, "\nao:false\n"));
     CHECK(text && strstr(text, "version:5023\n") == text && strstr(text, "\nlang:en_us\n"));
     char *tweaked = str_replace(text ? text : "", "renderDistance:4", "renderDistance:7");
     char *changed = str_replace(tweaked, "lang:en_us", "lang:nb_no");
-    CHECK(file_write(path, changed, strlen(changed)) && options_set_low_graphics(dir, true, err));
+    CHECK(file_write(path, changed, strlen(changed)) && options_set_low_graphics(dir, true, VERSION(26, 3, 0), err));
     free(text);
     text = file_read(path, NULL);
     CHECK(text && strcmp(text, changed) == 0); /* a second start keeps the player's own tweaks */
     free(text);
-    CHECK(options_set_low_graphics(dir, false, err));
+    CHECK(options_set_low_graphics(dir, false, VERSION(26, 3, 0), err));
     text = file_read(path, NULL);
     CHECK(text && strcmp(text, "version:5023\nrenderDistance:12\nmaxFps:120\nparticles:0\nlang:nb_no\n") == 0);
+    free(text);
+    CHECK(file_write(path, original, sizeof original - 1) && options_set_low_graphics(dir, true, VERSION(1, 18, 2), err));
+    text = file_read(path, NULL);
+    CHECK(text && strstr(text, "\nao:0\n") && strstr(text, "\nrenderClouds:false\n"));
     free(text);
     free(changed);
     free(tweaked);
