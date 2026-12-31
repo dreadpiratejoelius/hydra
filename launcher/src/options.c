@@ -10,7 +10,7 @@ static const char *const LOW[][2] = {
     {"renderDistance", "4"},        {"simulationDistance", "5"},   {"maxFps", "30"},
     {"renderClouds", "\"false\""},  {"entityShadows", "false"},    {"ao", "false"},
     {"cutoutLeaves", "false"},      {"particles", "2"},            {"mipmapLevels", "0"},
-    {"maxAnisotropyBit", "0"},      {"biomeBlendRadius", "0"},     {"entityDistanceScaling", "0.5"},
+    {"maxAnisotropyBit", "1"},      {"biomeBlendRadius", "0"},     {"entityDistanceScaling", "0.5"},
     {"weatherRadius", "3"},         {"chunkSectionFadeInTime", "0.0"}, {"vignette", "false"},
     {"menuBackgroundBlurriness", "0"}, {"improvedTransparency", "false"}, {"graphicsPreset", "\"custom\""},
 };

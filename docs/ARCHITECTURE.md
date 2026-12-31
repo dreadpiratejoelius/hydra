@@ -48,7 +48,9 @@ Over the child's standard input and output, so no port is opened and no other pr
 ## Saving memory and load time
 
 - **Hidden games** free the world's meshes and shrink their drawing buffers once in the world, then collect garbage.
-  View rebuilds them. The audio device is only open while viewing.
+  View rebuilds them. The audio device is only open while viewing. The renderer's lists of loaded chunks and empty
+  sections are kept, because the game only ever sends it changes. How much memory comes back depends on the driver:
+  NVIDIA's OpenGL driver keeps nearly all of it, while Vulkan returned about 250 MB of GPU memory and 400 MB of RAM.
 - **Low graphics** (per instance) changes `options.txt` when switched on and restores the old values when switched off.
 - **Startup cache:** Java saves prepared classes to `hydra-classes-<mods>.jsa` (about 95 MB) when a game exits, one per
   set of mods. The first exit after a mod change is slower. The game jar is passed through `fabric.gameJarPath`, because

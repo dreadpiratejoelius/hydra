@@ -1,5 +1,8 @@
 package dev.hydra;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import dev.hydra.mixin.SectionOcclusionGraphAccessor;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
@@ -13,16 +16,30 @@ public final class Headless {
     private static final long SETUP_FRAME_INTERVAL_NANOS = 100_000_000L;
     private static final long IDLE_SLEEP_MILLIS = 10L;
     private static final int RELEASED_BUFFER_SIZE = 16;
+    private static final int FRAMES_IN_FLIGHT = 2;
 
     private static volatile boolean visible = !MANAGED;
     private static long lastSetupFrame;
     /** True while the world's meshes and full-size buffers are freed. They must be rebuilt before drawing. */
     private static boolean graphicsReleased;
+    /** True from {@link #show} until the window has had focus once. */
+    private static boolean awaitingFocus;
 
     private Headless() {}
 
     public static boolean active() {
         return !visible;
+    }
+
+    /**
+     * A hidden window never has focus, and one that was just shown gets it a little later. Neither is a player
+     * switching away, so neither should open the pause menu.
+     */
+    public static boolean ignoreFocusLoss(Minecraft client) {
+        if (visible && awaitingFocus && client.getWindow().isFocused()) {
+            awaitingFocus = false;
+        }
+        return !visible || awaitingFocus;
     }
 
     /**
@@ -63,8 +80,19 @@ public final class Headless {
             return;
         }
         graphicsReleased = true;
+        // The renderer only hears about chunks as they load or unload, and a reset makes it forget the ones it has.
+        // Changes made while hidden queue up in the chunk cache and reach it with the first frame.
+        var graph = (SectionOcclusionGraphAccessor) client.levelRenderer.sectionOcclusionGraph();
+        LongOpenHashSet loadedChunks = graph.hydra$loadedChunks().clone();
+        LongOpenHashSet emptySections = graph.hydra$emptySections().clone();
         client.levelRenderer.resetLevelRenderData();
+        graph.hydra$loadedChunks().addAll(loadedChunks);
+        graph.hydra$emptySections().addAll(emptySections);
         client.gameRenderer.resize(RELEASED_BUFFER_SIZE, RELEASED_BUFFER_SIZE);
+        // No frame follows that would make the driver act on the deletions.
+        for (int i = 0; i <= FRAMES_IN_FLIGHT; i++) {
+            RenderSystem.getDevice().createCommandEncoder().submit();
+        }
         // Meshes and loading leave a lot of garbage behind. A pause here goes unseen.
         System.gc();
     }
@@ -83,6 +111,7 @@ public final class Headless {
         }
         long window = client.getWindow().handle();
         visible = true;
+        awaitingFocus = true;
         if (client.gui.overlay() == null) {
             client.getSoundManager().reload(); // While still loading, the game does this itself afterwards.
         }
