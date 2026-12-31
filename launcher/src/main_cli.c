@@ -99,8 +99,8 @@ static int import_prism(const char *folder, const char *account)
 
 static DWORD WINAPI print_status(void *arg)
 {
-    (void)arg;
-    for (;;) {
+    HANDLE stop = arg;
+    do {
         for (int i = 0; i < instance_count(); i++) {
             Instance *in = instance_at(i);
             InstanceStatus s = instance_status(in);
@@ -109,8 +109,8 @@ static DWORD WINAPI print_status(void *arg)
                        state_text(s.state), s.visible, s.ram_mb, s.cpu_percent, s.detail);
         }
         fflush(stdout);
-        Sleep(1000);
-    }
+    } while (WaitForSingleObject(stop, 1000) == WAIT_TIMEOUT);
+    return 0;
 }
 
 static int run(int count, char **names)
@@ -124,7 +124,8 @@ static int run(int count, char **names)
             return 1;
         }
     }
-    HANDLE printer = CreateThread(NULL, 0, print_status, NULL, 0, NULL);
+    HANDLE stop = CreateEventW(NULL, TRUE, FALSE, NULL);
+    HANDLE printer = stop ? CreateThread(NULL, 0, print_status, stop, 0, NULL) : NULL;
     while (fgets(line, sizeof line, stdin)) {
         line[strcspn(line, "\r\n")] = '\0';
         if (strcmp(line, "quit") == 0)
@@ -148,9 +149,15 @@ static int run(int count, char **names)
             free(log);
         }
     }
-    instances_shutdown();
-    if (printer)
+    /* It reads the instances and prints, so it has to be gone before either is torn down. */
+    if (printer) {
+        SetEvent(stop);
+        WaitForSingleObject(printer, INFINITE);
         CloseHandle(printer);
+    }
+    if (stop)
+        CloseHandle(stop);
+    instances_shutdown();
     puts("all stopped");
     return 0;
 }
