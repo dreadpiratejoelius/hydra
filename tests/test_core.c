@@ -113,6 +113,27 @@ static void test_low_graphics(void)
     free(dir);
 }
 
+static void test_vulkan(void)
+{
+    char *dir = str_format("%s\\vulkan", hydra_home()), *path = str_format("%s\\options.txt", dir);
+    char err[HY_ERR_MAX], *text;
+    CHECK(file_write(path, "maxFps:60\npreferredGraphicsBackend:\"opengl\"\nao:true\n", 52));
+    CHECK(options_set_vulkan(dir, false, err)); /* an explicit choice of OpenGL stays */
+    text = file_read(path, NULL);
+    CHECK(text && strstr(text, "\npreferredGraphicsBackend:\"opengl\"\n"));
+    free(text);
+    CHECK(options_set_vulkan(dir, true, err) && options_set_vulkan(dir, true, err));
+    text = file_read(path, NULL);
+    CHECK(text && strcmp(text, "maxFps:60\npreferredGraphicsBackend:\"vulkan\"\nao:true\n") == 0);
+    free(text);
+    CHECK(options_set_vulkan(dir, false, err));
+    text = file_read(path, NULL);
+    CHECK(text && strcmp(text, "maxFps:60\npreferredGraphicsBackend:\"default\"\nao:true\n") == 0);
+    free(text);
+    free(path);
+    free(dir);
+}
+
 static void test_prism(void)
 {
     char *home = str_format("%s\\prism", hydra_home()), *path, err[HY_ERR_MAX], name[17], *token = NULL;
@@ -191,6 +212,7 @@ int main(void)
     test_files();
     test_java_version();
     test_low_graphics();
+    test_vulkan();
     test_prism();
     test_instances();
     printf(g_failed ? "%d checks failed\n" : "all checks passed\n", g_failed);

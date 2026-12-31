@@ -18,7 +18,7 @@ hydra.exe  (C, Win32)
 | `util` | Strings, files, hashing, HTTPS |
 | `game` | Version files, Fabric download, Java command line, input validation |
 | `instance` | Saved settings, child processes, status, logs. The only API the front ends use |
-| `options` | The low graphics switch |
+| `options` | The low graphics and Vulkan switches |
 | `prism` | Reads accounts and instances from Prism Launcher. Never writes there |
 | `main_ui` | The window |
 | `main_cli` | Command line, for the build and end-to-end tests |
@@ -51,6 +51,9 @@ Over the child's standard input and output, so no port is opened and no other pr
   View rebuilds them. The audio device is only open while viewing. The renderer's lists of loaded chunks and empty
   sections are kept, because the game only ever sends it changes. How much memory comes back depends on the driver:
   NVIDIA's OpenGL driver keeps nearly all of it, while Vulkan returned about 250 MB of GPU memory and 400 MB of RAM.
+- **Vulkan** (per instance) is on for new instances, and off for imported ones because their mods may need OpenGL. The
+  game falls back to OpenGL if Vulkan does not start. Hidden games still submit queued GPU work ten times a second;
+  without that, Vulkan memory grows for as long as the game stays hidden.
 - **Low graphics** (per instance) changes `options.txt` when switched on and restores the old values when switched off.
 - **Startup cache:** Java saves prepared classes to `hydra-classes-<mods>.jsa` (about 95 MB) when a game exits, one per
   set of mods. The first exit after a mod change is slower. The game jar is passed through `fabric.gameJarPath`, because

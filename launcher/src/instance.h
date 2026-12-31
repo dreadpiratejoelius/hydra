@@ -15,6 +15,7 @@ typedef struct {
     char server[256]; /* "" for none */
     int max_heap_mb;
     bool low_graphics;
+    bool vulkan; /* gives memory back when hidden, but some mods need OpenGL */
 } InstanceConfig;
 
 typedef enum {

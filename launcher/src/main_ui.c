@@ -148,7 +148,7 @@ static INT_PTR CALLBACK instance_dialog(HWND dlg, UINT msg, WPARAM wp, LPARAM lp
 {
     if (msg == WM_INITDIALOG) {
         Instance *in = (Instance *)lp;
-        InstanceConfig c = {.version = "26.3", .server = "localhost", .max_heap_mb = 1024};
+        InstanceConfig c = {.version = "26.3", .server = "localhost", .max_heap_mb = 1024, .vulkan = true};
         SetWindowLongPtrW(dlg, GWLP_USERDATA, lp);
         SetWindowTextW(dlg, in ? L"Edit instance" : L"New instance");
         if (in)
@@ -167,6 +167,7 @@ static INT_PTR CALLBACK instance_dialog(HWND dlg, UINT msg, WPARAM wp, LPARAM lp
         set_text(GetDlgItem(dlg, IDC_USERNAME), c.username);
         set_text(GetDlgItem(dlg, IDC_SERVER), c.server);
         SetDlgItemInt(dlg, IDC_HEAP, (UINT)c.max_heap_mb, FALSE);
+        CheckDlgButton(dlg, IDC_VULKAN, c.vulkan ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(dlg, IDC_LOW_GRAPHICS, c.low_graphics ? BST_CHECKED : BST_UNCHECKED);
         EnableWindow(GetDlgItem(dlg, IDC_NAME), in == NULL);
         return TRUE;
@@ -195,6 +196,7 @@ static INT_PTR CALLBACK instance_dialog(HWND dlg, UINT msg, WPARAM wp, LPARAM lp
     }
     get_field(dlg, IDC_SERVER, c.server, sizeof c.server);
     c.max_heap_mb = (int)GetDlgItemInt(dlg, IDC_HEAP, NULL, FALSE);
+    c.vulkan = IsDlgButtonChecked(dlg, IDC_VULKAN) == BST_CHECKED;
     c.low_graphics = IsDlgButtonChecked(dlg, IDC_LOW_GRAPHICS) == BST_CHECKED;
     if (in ? instance_update(in, &c, err) : instance_create(&c, err) != NULL)
         EndDialog(dlg, 1);

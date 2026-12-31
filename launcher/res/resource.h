@@ -6,3 +6,4 @@
 #define IDC_HEAP 105
 #define IDC_ACCOUNT_HINT 106
 #define IDC_LOW_GRAPHICS 107
+#define IDC_VULKAN 108

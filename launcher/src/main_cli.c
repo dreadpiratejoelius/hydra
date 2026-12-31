@@ -186,7 +186,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (strcmp(argv[1], "create") == 0 && argc >= 5 && argc <= 7) {
-        InstanceConfig c = {.max_heap_mb = argc > 6 ? atoi(argv[6]) : 1024};
+        InstanceConfig c = {.vulkan = true, .max_heap_mb = argc > 6 ? atoi(argv[6]) : 1024};
         char err[HY_ERR_MAX] = "";
         snprintf(c.name, sizeof c.name, "%s", argv[2]);
         snprintf(c.version, sizeof c.version, "%s", argv[3]);

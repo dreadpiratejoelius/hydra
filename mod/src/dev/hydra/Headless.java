@@ -14,12 +14,14 @@ public final class Headless {
     public static final boolean MANAGED = Boolean.getBoolean("hydra.managed");
 
     private static final long SETUP_FRAME_INTERVAL_NANOS = 100_000_000L;
+    private static final long SUBMIT_INTERVAL_NANOS = 100_000_000L;
     private static final long IDLE_SLEEP_MILLIS = 10L;
     private static final int RELEASED_BUFFER_SIZE = 16;
     private static final int FRAMES_IN_FLIGHT = 2;
 
     private static volatile boolean visible = !MANAGED;
     private static long lastSetupFrame;
+    private static long lastSubmit;
     /** True while the world's meshes and full-size buffers are freed. They must be rebuilt before drawing. */
     private static boolean graphicsReleased;
     /** True from {@link #show} until the window has had focus once. */
@@ -53,14 +55,18 @@ public final class Headless {
             restoreGraphics(client);
             return false;
         }
+        long now = System.nanoTime();
         boolean inWorld = client.level != null && client.player != null && client.gui.overlay() == null
                 && !(client.gui.screen() instanceof LevelLoadingScreen);
         if (inWorld) {
             // Vanilla drains queued light updates from the frame, so keep doing that or the queue never empties.
             client.level.update();
             releaseGraphics(client);
+            if (now - lastSubmit >= SUBMIT_INTERVAL_NANOS) {
+                lastSubmit = now;
+                submitQueuedWork();
+            }
         } else {
-            long now = System.nanoTime();
             if (now - lastSetupFrame >= SETUP_FRAME_INTERVAL_NANOS) {
                 lastSetupFrame = now;
                 restoreGraphics(client);
@@ -73,6 +79,11 @@ public final class Headless {
             Thread.currentThread().interrupt();
         }
         return true;
+    }
+
+    /** The game keeps queueing work, such as animated textures, that normally goes out with each drawn frame. */
+    private static void submitQueuedWork() {
+        RenderSystem.getDevice().createCommandEncoder().submit();
     }
 
     private static void releaseGraphics(Minecraft client) {
@@ -89,9 +100,9 @@ public final class Headless {
         graph.hydra$loadedChunks().addAll(loadedChunks);
         graph.hydra$emptySections().addAll(emptySections);
         client.gameRenderer.resize(RELEASED_BUFFER_SIZE, RELEASED_BUFFER_SIZE);
-        // No frame follows that would make the driver act on the deletions.
+        // Vulkan only frees memory once the frames that may still use it are done.
         for (int i = 0; i <= FRAMES_IN_FLIGHT; i++) {
-            RenderSystem.getDevice().createCommandEncoder().submit();
+            submitQueuedWork();
         }
         // Meshes and loading leave a lot of garbage behind. A pause here goes unseen.
         System.gc();

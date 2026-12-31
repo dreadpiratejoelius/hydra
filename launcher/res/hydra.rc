@@ -1,7 +1,7 @@
 #include <windows.h>
 #include "resource.h"
 
-IDD_INSTANCE DIALOGEX 0, 0, 230, 138
+IDD_INSTANCE DIALOGEX 0, 0, 230, 154
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Instance"
 FONT 9, "Segoe UI"
@@ -17,7 +17,8 @@ BEGIN
     LTEXT "Java memory (MB)", -1, 8, 83, 70, 9
     EDITTEXT IDC_HEAP, 82, 81, 50, 13, ES_AUTOHSCROLL | ES_NUMBER
     AUTOCHECKBOX "Low graphics", IDC_LOW_GRAPHICS, 146, 82, 76, 11, WS_TABSTOP
-    LTEXT "Accounts come from Prism. Any other name is offline.", IDC_ACCOUNT_HINT, 8, 101, 214, 9
-    DEFPUSHBUTTON "Save", IDOK, 118, 115, 50, 15
-    PUSHBUTTON "Cancel", IDCANCEL, 172, 115, 50, 15
+    AUTOCHECKBOX "Vulkan (saves memory, some mods need it off)", IDC_VULKAN, 8, 100, 214, 11, WS_TABSTOP
+    LTEXT "Accounts come from Prism. Any other name is offline.", IDC_ACCOUNT_HINT, 8, 117, 214, 9
+    DEFPUSHBUTTON "Save", IDOK, 118, 131, 50, 15
+    PUSHBUTTON "Cancel", IDCANCEL, 172, 131, 50, 15
 END

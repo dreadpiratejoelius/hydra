@@ -97,6 +97,7 @@ static bool save_config(const InstanceConfig *c)
     yyjson_mut_obj_add_str(doc, root, "server", c->server);
     yyjson_mut_obj_add_int(doc, root, "max_heap_mb", c->max_heap_mb);
     yyjson_mut_obj_add_bool(doc, root, "low_graphics", c->low_graphics);
+    yyjson_mut_obj_add_bool(doc, root, "vulkan", c->vulkan);
     size_t len = 0;
     char *text = yyjson_mut_write(doc, YYJSON_WRITE_PRETTY, &len);
     char *path = config_path(c->name);
@@ -125,6 +126,7 @@ static bool load_config(const char *name, InstanceConfig *c)
     snprintf(c->server, sizeof c->server, "%s", server ? server : "");
     c->max_heap_mb = yyjson_get_int(yyjson_obj_get(root, "max_heap_mb"));
     c->low_graphics = yyjson_get_bool(yyjson_obj_get(root, "low_graphics"));
+    c->vulkan = yyjson_get_bool(yyjson_obj_get(root, "vulkan"));
     yyjson_doc_free(doc);
     free(text);
     free(path);
@@ -466,7 +468,7 @@ static bool prepare_game_dir(const InstanceConfig *cfg, const char *dir, char er
         snprintf(err, HY_ERR_MAX, "Could not write %s", options);
         ok = false;
     }
-    ok = ok && options_set_low_graphics(dir, cfg->low_graphics, err);
+    ok = ok && options_set_low_graphics(dir, cfg->low_graphics, err) && options_set_vulkan(dir, cfg->vulkan, err);
     free(options);
     free(mod);
     return ok;

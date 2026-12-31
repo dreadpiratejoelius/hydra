@@ -111,3 +111,23 @@ done:
     free(path);
     return ok;
 }
+
+bool options_set_vulkan(const char *game_dir, bool on, char err[HY_ERR_MAX])
+{
+    static const char key[] = "preferredGraphicsBackend", vulkan[] = "preferredGraphicsBackend:\"vulkan\"";
+    char *path = str_format("%s\\options.txt", game_dir), *text = file_read(path, NULL);
+    if (!text)
+        text = str_dup("");
+    size_t len = 0;
+    const char *line = find_line(text, key, &len);
+    bool is_on = line && len == sizeof vulkan - 1 && strncmp(line, vulkan, len) == 0, ok = true;
+    if (is_on != on) {
+        text = set_line(text, key, on ? "\"vulkan\"" : "\"default\"");
+        ok = file_write(path, text, strlen(text));
+        if (!ok)
+            snprintf(err, HY_ERR_MAX, "Could not change the graphics settings in %s", path);
+    }
+    free(text);
+    free(path);
+    return ok;
+}
