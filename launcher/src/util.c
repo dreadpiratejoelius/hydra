@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include <winhttp.h>
+#include <shellapi.h>
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -238,6 +239,25 @@ bool file_write(const char *path, const void *data, size_t len)
     free(tmp);
     free(wtmp);
     free(wpath);
+    return ok;
+}
+
+bool file_recycle(const char *path)
+{
+    /* Two zeros end the list of paths. Without the last flag, what does not fit in the bin would be gone for good
+     * without a question. */
+    char *full = str_replace(path, "/", "\\");
+    wchar_t *w = to_wide(full), *list = calloc(wcslen(w) + 2, sizeof *list);
+    bool ok = false;
+    if (list) {
+        wcscpy(list, w);
+        SHFILEOPSTRUCTW op = {.wFunc = FO_DELETE, .pFrom = list,
+                              .fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING};
+        ok = SHFileOperationW(&op) == 0 && !op.fAnyOperationsAborted;
+    }
+    free(list);
+    free(w);
+    free(full);
     return ok;
 }
 

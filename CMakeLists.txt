@@ -25,7 +25,7 @@ target_compile_definitions(hydra_options INTERFACE
 
 add_library(hydra_core STATIC launcher/src/util.c launcher/src/game.c launcher/src/install.c launcher/src/instance.c launcher/src/options.c launcher/src/prism.c launcher/src/update.c launcher/src/settings.c)
 target_include_directories(hydra_core PUBLIC launcher/src)
-target_link_libraries(hydra_core PUBLIC hydra_options PRIVATE yyjson bcrypt winhttp psapi)
+target_link_libraries(hydra_core PUBLIC hydra_options PRIVATE yyjson bcrypt winhttp psapi shell32)
 
 add_executable(hydra WIN32 launcher/src/main_ui.c launcher/src/grid.c launcher/src/picture.c launcher/res/hydra.rc launcher/res/hydra.manifest)
 target_link_libraries(hydra PRIVATE hydra_core comctl32 shell32 ole32 windowscodecs dwmapi)

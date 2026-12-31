@@ -247,6 +247,33 @@ bool instance_update(Instance *in, const InstanceConfig *cfg, char err[HY_ERR_MA
     return true;
 }
 
+bool instance_delete(Instance *in, char err[HY_ERR_MAX])
+{
+    if (instance_running(in)) {
+        snprintf(err, HY_ERR_MAX, "Stop the instance before deleting it.");
+        return false;
+    }
+    char *dir = str_format("%s\\instances\\%s", hydra_home(), in->cfg.name);
+    bool ok = file_recycle(dir);
+    if (!ok)
+        snprintf(err, HY_ERR_MAX, "Could not move %s to the Recycle Bin. A file in it may be open.", dir);
+    free(dir);
+    if (!ok)
+        return false;
+    int i = 0;
+    while (g_instances[i] != in)
+        i++;
+    g_count--;
+    memmove(&g_instances[i], &g_instances[i + 1], (size_t)(g_count - i) * sizeof *g_instances);
+    if (in->thread)
+        CloseHandle(in->thread);
+    DeleteCriticalSection(&in->lock);
+    for (int l = 0; l < LOG_LINES; l++)
+        free(in->log[l]);
+    free(in);
+    return true;
+}
+
 /* ---- running ---- */
 
 static void add_log(Instance *in, const char *line)

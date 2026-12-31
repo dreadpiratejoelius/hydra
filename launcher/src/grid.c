@@ -321,6 +321,7 @@ static LRESULT CALLBACK grid_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_GETDLGCODE: return DLGC_WANTARROWS;
     case WM_KEYDOWN: on_key(wp); return 0;
     case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN: /* Windows then asks the parent for a menu */
         SetFocus(hwnd);
         notify(NM_CLICK, tile_at(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)));
         return 0;
@@ -400,6 +401,30 @@ void grid_set_picture(HWND grid, int i, HBITMAP picture)
         DeleteObject(g.tiles[i].picture);
     g.tiles[i].picture = picture;
     InvalidateRect(grid, NULL, FALSE);
+}
+
+void grid_remove(HWND grid, int i)
+{
+    if (i < 0 || i >= g.count)
+        return;
+    drop_live(&g.tiles[i]);
+    if (g.tiles[i].picture)
+        DeleteObject(g.tiles[i].picture);
+    g.count--;
+    memmove(&g.tiles[i], &g.tiles[i + 1], (size_t)(g.count - i) * sizeof *g.tiles);
+    memset(&g.tiles[g.count], 0, sizeof *g.tiles);
+    g.selected = -1;
+    scroll_to(g.scroll);
+    InvalidateRect(grid, NULL, FALSE);
+}
+
+POINT grid_tile_corner(HWND grid, int i)
+{
+    Layout l = layout();
+    RECT r = tile_rect(&l, i);
+    POINT p = {r.left, r.top + l.picture_h};
+    ClientToScreen(grid, &p);
+    return p;
 }
 
 void grid_select(HWND grid, int i)

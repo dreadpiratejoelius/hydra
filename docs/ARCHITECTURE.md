@@ -126,4 +126,4 @@ In `%APPDATA%\Hydra`, or `HYDRA_HOME`: `instances\<name>\instance.json`, `instan
 - Minecraft before 1.14 (no official Fabric), and snapshots.
 - Freeing graphics memory while hidden before 26.2.
 - Lower memory use. The goal is under 700 MB for a hidden account.
-- Automatic reconnect, deleting, duplicating, importing and exporting instances, and installing mods from the launcher.
+- Automatic reconnect, duplicating, importing and exporting instances, and installing mods from the launcher.

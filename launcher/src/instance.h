@@ -65,6 +65,9 @@ Instance *instance_create(const InstanceConfig *cfg, char err[HY_ERR_MAX]);
 /* Changes settings of a stopped instance. The name cannot change. */
 bool instance_update(Instance *in, const InstanceConfig *cfg, char err[HY_ERR_MAX]);
 
+/* Moves a stopped instance's folder to the Recycle Bin and forgets it. Later instances move down one place. */
+bool instance_delete(Instance *in, char err[HY_ERR_MAX]);
+
 bool instance_running(Instance *in);
 /* Downloads whatever the instance needs to start, without starting it. Stops like a running game does. */
 bool instance_prepare(Instance *in, char err[HY_ERR_MAX]);

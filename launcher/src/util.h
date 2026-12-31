@@ -36,6 +36,8 @@ bool make_parent_dirs(const char *path);
 char *file_read(const char *path, size_t *len); /* NUL-terminated; NULL on failure */
 /* Writes to a temporary file, then renames, so readers never see a partial file. */
 bool file_write(const char *path, const void *data, size_t len);
+/* Moves a file or folder to the Recycle Bin. */
+bool file_recycle(const char *path);
 bool file_copy(const char *from, const char *to);
 
 bool sha1_hex(const void *data, size_t len, char out[41]);

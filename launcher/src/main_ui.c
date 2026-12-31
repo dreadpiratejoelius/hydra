@@ -18,6 +18,7 @@
 #include <string.h>
 
 enum { ID_LIST = 1000, ID_LOG, ID_NEW, ID_EDIT, ID_START, ID_STOP, ID_VIEW, ID_MODS, ID_IMPORT, ID_SETTINGS, ID_UPDATE, ID_GRID, ID_LAYOUT,
+       ID_PICTURE, ID_FOLDER, ID_LOG_FILE, ID_DELETE, ID_START_ALL, ID_STOP_ALL,
        ID_IMPORT_FIRST = 2000 };
 enum { WM_IMPORT_DONE = WM_APP + 1, WM_UPDATE_DONE };
 enum { TIMER_REFRESH = 1, TIMER_UPDATE, REFRESH_MS = 1000, PICTURE_TIMEOUT_MS = 10000, UPDATE_MS = 6 * 60 * 60 * 1000 };
@@ -37,6 +38,7 @@ static int g_dpi = 96;
 static Settings g_settings;
 static unsigned g_picture_versions[MAX_INSTANCES];   /* what the grid shows */
 static ULONGLONG g_picture_requests[MAX_INSTANCES]; /* tick count of the last request or picture */
+static int g_picture_asked = -1;                    /* the instance a picture is expected from */
 static const Instance *g_log_owner;
 static unsigned g_log_version;
 
@@ -117,15 +119,15 @@ static void load_picture(int i, unsigned version)
 /* Asks for one new picture at a time, from the game that has waited longest. */
 static void request_picture(const InstanceStatus *status)
 {
-    static int asked = -1;
     static unsigned asked_version;
     ULONGLONG now = GetTickCount64(), interval = (ULONGLONG)g_settings.picture_seconds * 1000;
     int next = -1;
     if (!g_settings.grid || !interval || IsIconic(g_main))
         return;
+    int asked = g_picture_asked;
     if (asked >= 0 && status[asked].picture_version == asked_version && now - g_picture_requests[asked] < PICTURE_TIMEOUT_MS)
         return;
-    asked = -1;
+    g_picture_asked = -1;
     for (int i = 0; i < instance_count(); i++) {
         const InstanceStatus *s = &status[i];
         bool drawable = s->state == ST_IN_WORLD || s->state == ST_MENU || s->state == ST_DISCONNECTED;
@@ -135,7 +137,7 @@ static void request_picture(const InstanceStatus *status)
     }
     if (next < 0)
         return;
-    asked = next;
+    g_picture_asked = next;
     asked_version = status[next].picture_version;
     g_picture_requests[next] = now;
     instance_request_picture(instance_at(next));
@@ -348,15 +350,85 @@ static void open_dialog(Instance *in)
     }
 }
 
-static void open_mods_folder(const Instance *in)
+static void open_path(const char *path)
 {
-    char *dir = instance_dir(in), *mods = str_format("%s\\mods", dir);
-    wchar_t *w = to_wide(mods);
-    make_dirs(mods);
+    wchar_t *w = to_wide(path);
     ShellExecuteW(g_main, L"open", w, NULL, NULL, SW_SHOWNORMAL);
     free(w);
-    free(mods);
+}
+
+/* `sub` is a folder in the game folder, or "" for the game folder itself. */
+static void open_folder(const Instance *in, const char *sub)
+{
+    char *dir = instance_dir(in), *path = str_format("%s\\%s", dir, sub);
+    make_dirs(path);
+    open_path(path);
+    free(path);
     free(dir);
+}
+
+static char *log_file(const Instance *in)
+{
+    char *dir = instance_dir(in), *path = str_format("%s\\logs\\latest.log", dir);
+    free(dir);
+    return path;
+}
+
+static void delete_instance(Instance *in)
+{
+    char err[HY_ERR_MAX];
+    int i = 0;
+    while (instance_at(i) != in)
+        i++;
+    char *question = str_format("Delete %s?\n\nIts folder, with worlds, screenshots, mods and settings, goes to the Recycle Bin.",
+                                instance_config(in)->name);
+    wchar_t *w = to_wide(question);
+    bool sure = MessageBoxW(g_main, w, L"Hydra", MB_ICONWARNING | MB_OKCANCEL | MB_DEFBUTTON2) == IDOK;
+    free(w);
+    free(question);
+    if (!sure)
+        return;
+    if (!instance_delete(in, err)) {
+        show_error(g_main, err);
+        return;
+    }
+    size_t after = (size_t)(instance_count() - i);
+    memmove(&g_picture_versions[i], &g_picture_versions[i + 1], after * sizeof *g_picture_versions);
+    memmove(&g_picture_requests[i], &g_picture_requests[i + 1], after * sizeof *g_picture_requests);
+    g_picture_versions[instance_count()] = 0;
+    g_picture_requests[instance_count()] = 0;
+    g_picture_asked = -1;
+    g_log_owner = NULL;
+    SetWindowTextW(g_log, L"");
+    grid_remove(g_grid, i);
+    ListView_DeleteItem(g_list, i);
+}
+
+static int running_count(void)
+{
+    int running = 0;
+    for (int i = 0; i < instance_count(); i++)
+        running += instance_running(instance_at(i));
+    return running;
+}
+
+static void start_all(void)
+{
+    char err[HY_ERR_MAX];
+    for (int i = 0; i < instance_count(); i++) {
+        if (!instance_running(instance_at(i)) && !instance_start(instance_at(i), err)) {
+            show_error(g_main, err);
+            return;
+        }
+    }
+}
+
+static void stop_all(void)
+{
+    if (running_count() > 1 && MessageBoxW(g_main, L"Stop every running instance?", L"Hydra", MB_ICONQUESTION | MB_OKCANCEL) != IDOK)
+        return;
+    for (int i = 0; i < instance_count(); i++)
+        instance_stop(instance_at(i));
 }
 
 static DWORD WINAPI run_import(void *arg)
@@ -456,10 +528,7 @@ static void start_update(bool download)
 /* Asks first if anything is running. False if the user would rather keep it open. */
 static bool close_launcher(const wchar_t *question)
 {
-    int running = 0;
-    for (int i = 0; i < instance_count(); i++)
-        running += instance_running(instance_at(i));
-    if (running && MessageBoxW(g_main, question, L"Hydra", MB_ICONQUESTION | MB_OKCANCEL) != IDOK)
+    if (running_count() && MessageBoxW(g_main, question, L"Hydra", MB_ICONQUESTION | MB_OKCANCEL) != IDOK)
         return false;
     if (g_import.thread) {
         InterlockedExchange(&g_import.progress.cancel, 1);
@@ -522,6 +591,10 @@ static void on_command(int id)
         choose_import();
     } else if (id == ID_SETTINGS) {
         DialogBoxParamW(NULL, MAKEINTRESOURCEW(IDD_SETTINGS), g_main, settings_dialog, 0);
+    } else if (id == ID_START_ALL) {
+        start_all();
+    } else if (id == ID_STOP_ALL) {
+        stop_all();
     } else if (id == ID_UPDATE) {
         if (update_can_install())
             start_update(true);
@@ -536,10 +609,93 @@ static void on_command(int id)
             break;
         case ID_STOP: instance_stop(in); break;
         case ID_VIEW: instance_set_visible(in, !instance_status(in).visible); break;
-        case ID_MODS: open_mods_folder(in); break;
+        case ID_MODS: open_folder(in, "mods"); break;
+        case ID_FOLDER: open_folder(in, ""); break;
+        case ID_LOG_FILE: {
+            char *path = log_file(in);
+            open_path(path);
+            free(path);
+            break;
+        }
+        case ID_PICTURE: instance_request_picture(in); break;
+        case ID_DELETE: delete_instance(in); break;
         }
     }
     refresh();
+}
+
+/* ---- right-click menus ---- */
+
+static void add_item(HMENU menu, int id, const wchar_t *text, bool enabled)
+{
+    AppendMenuW(menu, MF_STRING | (enabled ? 0 : MF_GRAYED), (UINT_PTR)id, text);
+}
+
+static void add_line(HMENU menu) { AppendMenuW(menu, MF_SEPARATOR, 0, NULL); }
+
+static void fill_instance_menu(HMENU menu, Instance *in)
+{
+    InstanceStatus s = instance_status(in);
+    bool busy = instance_running(in), usable = s.pid != 0 && s.state != ST_STOPPING;
+    char *log = log_file(in);
+    if (busy) {
+        add_item(menu, ID_VIEW, s.visible ? L"Hide" : L"View", usable);
+        add_item(menu, ID_PICTURE, L"New grid picture",
+                 usable && !s.visible && (s.state == ST_IN_WORLD || s.state == ST_MENU || s.state == ST_DISCONNECTED));
+        add_item(menu, ID_STOP, L"Stop", s.state != ST_STOPPING);
+    } else {
+        add_item(menu, ID_START, L"Start", true);
+    }
+    add_line(menu);
+    add_item(menu, ID_EDIT, L"Edit...", !busy);
+    add_item(menu, ID_MODS, L"Open mods folder", true);
+    add_item(menu, ID_FOLDER, L"Open game folder", true);
+    add_item(menu, ID_LOG_FILE, L"Open log file", file_exists(log));
+    add_line(menu);
+    add_item(menu, ID_DELETE, L"Delete...", !busy);
+    SetMenuDefaultItem(menu, busy ? ID_VIEW : ID_START, FALSE); /* what a double-click does */
+    free(log);
+}
+
+static void fill_general_menu(HMENU menu)
+{
+    int running = running_count();
+    add_item(menu, ID_NEW, L"New...", true);
+    add_item(menu, ID_IMPORT, L"Import...", g_import.thread == NULL);
+    add_line(menu);
+    add_item(menu, ID_START_ALL, L"Start all", running < instance_count());
+    add_item(menu, ID_STOP_ALL, L"Stop all", running > 0);
+    add_line(menu);
+    add_item(menu, ID_SETTINGS, L"Settings...", true);
+}
+
+/* `at` is (-1, -1) when the menu was opened from the keyboard. */
+static void show_menu(HWND from, POINT at)
+{
+    Instance *in = selected();
+    int row = ListView_GetNextItem(g_list, -1, LVNI_SELECTED);
+    if (at.x == -1 && at.y == -1) {
+        RECT r = {0};
+        if (in && from == g_grid) {
+            at = grid_tile_corner(g_grid, row);
+        } else {
+            if (in)
+                ListView_GetItemRect(g_list, row, &r, LVIR_LABEL);
+            at = (POINT){r.left, r.bottom};
+            ClientToScreen(from, &at);
+        }
+    }
+    HMENU menu = CreatePopupMenu();
+    if (!menu)
+        return;
+    if (in)
+        fill_instance_menu(menu, in);
+    else
+        fill_general_menu(menu);
+    int id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, 0, g_main, NULL);
+    DestroyMenu(menu);
+    if (id && (!in || in == selected())) /* the selection cannot change while the menu is open, but a click must never hit another account */
+        on_command(id);
 }
 
 /* ---- main window ---- */
@@ -648,6 +804,11 @@ static LRESULT CALLBACK main_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             choose_layout();
         else if (LOWORD(wp) != ID_LAYOUT && HIWORD(wp) == BN_CLICKED)
             on_command(LOWORD(wp));
+        return 0;
+    case WM_CONTEXTMENU:
+        if ((HWND)wp != g_list && (HWND)wp != g_grid)
+            break;
+        show_menu((HWND)wp, (POINT){(short)LOWORD(lp), (short)HIWORD(lp)});
         return 0;
     case WM_NOTIFY: {
         const NMHDR *hdr = (const NMHDR *)lp;

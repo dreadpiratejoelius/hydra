@@ -19,6 +19,10 @@ HWND grid_create(HWND parent, int id, HFONT font, int dpi);
 void grid_set_tile(HWND grid, int i, const InstanceConfig *config, const InstanceStatus *status);
 /* Takes ownership. NULL removes the picture. */
 void grid_set_picture(HWND grid, int i, HBITMAP picture);
+/* Tiles after it move down one place. */
+void grid_remove(HWND grid, int i);
+/* The bottom left corner of a tile's picture, on the screen. */
+POINT grid_tile_corner(HWND grid, int i);
 void grid_select(HWND grid, int i);
 
 #endif

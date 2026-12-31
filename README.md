@@ -14,6 +14,7 @@ Mojang if it is not installed (the mod is compiled against it).
 3. **Start**, then **View** once it is in the world. Closing the game window hides it again.
 4. **List / Grid** in the bottom corner: the grid shows the last picture of each account you have viewed, live while its
    window is open. **Settings** sets how often the pictures of hidden accounts are renewed.
+5. **Right-click** an account for everything you can do with it, or empty space for **Start all** and **Stop all**.
 
 ## Minecraft versions
 
