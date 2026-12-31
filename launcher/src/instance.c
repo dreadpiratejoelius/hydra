@@ -1,5 +1,6 @@
 #include "instance.h"
 #include "game.h"
+#include "options.h"
 #include "prism.h"
 
 #include <windows.h>
@@ -12,7 +13,11 @@
 
 #define LOG_LINES 400
 #define LINE_MAX_LEN 8192
-#define STOP_TIMEOUT_MS 15000
+/* The first exit after a mod change writes the startup cache, which takes a while. */
+#define STOP_TIMEOUT_MS 60000
+/* Loading uses many cores, so more games at once than this only slow each other down. */
+#define LOADING_SLOTS 2
+#define LOADING_TIMEOUT_MS 120000
 
 struct Instance {
     InstanceConfig cfg; /* only changes while stopped, from the UI thread */
@@ -34,9 +39,16 @@ static Instance *g_instances[MAX_INSTANCES];
 static int g_count;
 static CRITICAL_SECTION g_prepare_lock; /* two instances must not download the same file at once */
 
+static CRITICAL_SECTION g_slot_lock; /* guards g_slots; never taken while holding an instance lock */
+static CONDITION_VARIABLE g_slot_free;
+static struct {
+    const Instance *owner;
+    ULONGLONG since;
+} g_slots[LOADING_SLOTS];
+
 const char *state_text(InstanceState s)
 {
-    static const char *const names[] = {"Stopped", "Preparing", "Loading", "Main menu", "Connecting",
+    static const char *const names[] = {"Stopped", "Waiting", "Preparing", "Loading", "Main menu", "Connecting",
                                         "In world", "Disconnected", "Stopping", "Failed"};
     return names[s];
 }
@@ -84,6 +96,7 @@ static bool save_config(const InstanceConfig *c)
     yyjson_mut_obj_add_str(doc, root, "account", c->account);
     yyjson_mut_obj_add_str(doc, root, "server", c->server);
     yyjson_mut_obj_add_int(doc, root, "max_heap_mb", c->max_heap_mb);
+    yyjson_mut_obj_add_bool(doc, root, "low_graphics", c->low_graphics);
     size_t len = 0;
     char *text = yyjson_mut_write(doc, YYJSON_WRITE_PRETTY, &len);
     char *path = config_path(c->name);
@@ -111,6 +124,7 @@ static bool load_config(const char *name, InstanceConfig *c)
     snprintf(c->account, sizeof c->account, "%s", account ? account : "");
     snprintf(c->server, sizeof c->server, "%s", server ? server : "");
     c->max_heap_mb = yyjson_get_int(yyjson_obj_get(root, "max_heap_mb"));
+    c->low_graphics = yyjson_get_bool(yyjson_obj_get(root, "low_graphics"));
     yyjson_doc_free(doc);
     free(text);
     free(path);
@@ -133,6 +147,8 @@ static Instance *add_instance(const InstanceConfig *cfg)
 void instances_init(void)
 {
     InitializeCriticalSection(&g_prepare_lock);
+    InitializeCriticalSection(&g_slot_lock);
+    InitializeConditionVariable(&g_slot_free);
     minecraft_home(); /* fill the path caches before any thread starts */
     char *pattern = str_format("%s\\instances\\*", hydra_home());
     wchar_t *wpattern = to_wide(pattern);
@@ -239,6 +255,46 @@ static void set_state(Instance *in, InstanceState state, const char *detail)
     LeaveCriticalSection(&in->lock);
 }
 
+static bool stop_requested(Instance *in)
+{
+    EnterCriticalSection(&in->lock);
+    bool stop = in->stop_requested != 0;
+    LeaveCriticalSection(&in->lock);
+    return stop;
+}
+
+/* Waits for a turn to load. A game that hangs while loading loses its turn after a while. */
+static bool take_loading_slot(Instance *in)
+{
+    bool taken = false;
+    EnterCriticalSection(&g_slot_lock);
+    while (!taken && !stop_requested(in)) {
+        for (int i = 0; i < LOADING_SLOTS && !taken; i++) {
+            if (!g_slots[i].owner || GetTickCount64() - g_slots[i].since > LOADING_TIMEOUT_MS) {
+                g_slots[i].owner = in;
+                g_slots[i].since = GetTickCount64();
+                taken = true;
+            }
+        }
+        if (!taken)
+            SleepConditionVariableCS(&g_slot_free, &g_slot_lock, 250);
+    }
+    LeaveCriticalSection(&g_slot_lock);
+    return taken;
+}
+
+static void release_loading_slot(const Instance *in)
+{
+    EnterCriticalSection(&g_slot_lock);
+    for (int i = 0; i < LOADING_SLOTS; i++) {
+        if (g_slots[i].owner == in) {
+            g_slots[i].owner = NULL;
+            WakeAllConditionVariable(&g_slot_free);
+        }
+    }
+    LeaveCriticalSection(&g_slot_lock);
+}
+
 static void handle_status(Instance *in, const char *json)
 {
     yyjson_doc *doc = yyjson_read(json, strlen(json), 0);
@@ -263,6 +319,8 @@ static void handle_status(Instance *in, const char *json)
                 snprintf(in->detail, sizeof in->detail, "%s", reason ? reason : "");
         }
         LeaveCriticalSection(&in->lock);
+        if (strcmp(state, "in_world") == 0 || strcmp(state, "menu") == 0 || strcmp(state, "disconnected") == 0)
+            release_loading_slot(in);
     }
     yyjson_doc_free(doc);
 }
@@ -371,14 +429,20 @@ static bool install_mod(const char *version, const char *to, char err[HY_ERR_MAX
     const void *data = mem ? LockResource(mem) : NULL;
     free(wid);
     free(id);
-    bool found = data != NULL, ok = found && file_write(to, data, SizeofResource(NULL, res));
+    /* Left alone when unchanged, so its date does not invalidate the startup cache. */
+    char sum[41];
+    size_t len = data ? SizeofResource(NULL, res) : 0;
+    bool found = data != NULL;
+    bool ok = found && ((sha1_hex(data, len, sum) && file_sha1_matches(to, sum)) || file_write(to, data, len));
     DWORD n = found ? 0 : GetModuleFileNameW(NULL, wexe, MAX_PATH);
     if (n > 0 && n < MAX_PATH) {
         char *exe = from_wide(wexe);
         *strrchr(exe, '\\') = '\0';
         char *from = str_format("%s\\hydra-mod-%s.jar", exe, version);
-        found = file_exists(from);
-        ok = found && file_copy(from, to);
+        char *jar = file_read(from, &len);
+        found = jar != NULL;
+        ok = found && ((sha1_hex(jar, len, sum) && file_sha1_matches(to, sum)) || file_write(to, jar, len));
+        free(jar);
         free(from);
         free(exe);
     }
@@ -402,9 +466,51 @@ static bool prepare_game_dir(const InstanceConfig *cfg, const char *dir, char er
         snprintf(err, HY_ERR_MAX, "Could not write %s", options);
         ok = false;
     }
+    ok = ok && options_set_low_graphics(dir, cfg->low_graphics, err);
     free(options);
     free(mod);
     return ok;
+}
+
+/* The cache only fits one set of mods, so its name depends on them. Removes caches for other sets. */
+static char *class_cache_path(const char *dir)
+{
+    unsigned long long h = 14695981039346656037ull; /* FNV-1a over the mod list */
+    WIN32_FIND_DATAW fd;
+    char *pattern = str_format("%s\\mods\\*.jar", dir), *path;
+    wchar_t *w = to_wide(pattern);
+    HANDLE find = FindFirstFileW(w, &fd); /* NTFS lists names in a fixed order */
+    free(w);
+    free(pattern);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            const DWORD facts[] = {fd.nFileSizeLow, fd.ftLastWriteTime.dwLowDateTime, fd.ftLastWriteTime.dwHighDateTime};
+            for (const wchar_t *p = fd.cFileName; *p; p++)
+                h = (h ^ *p) * 1099511628211ull;
+            for (int i = 0; i < 3; i++)
+                h = (h ^ facts[i]) * 1099511628211ull;
+        } while (FindNextFileW(find, &fd));
+        FindClose(find);
+    }
+    path = str_format("%s\\hydra-classes-%016llx.jsa", dir, h);
+    pattern = str_format("%s\\hydra-classes-*.jsa", dir);
+    w = to_wide(pattern);
+    find = FindFirstFileW(w, &fd);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            char *name = from_wide(fd.cFileName), *old = str_format("%s\\%s", dir, name);
+            wchar_t *wold = to_wide(old);
+            if (_stricmp(old, path) != 0)
+                DeleteFileW(wold);
+            free(wold);
+            free(old);
+            free(name);
+        } while (FindNextFileW(find, &fd));
+        FindClose(find);
+    }
+    free(w);
+    free(pattern);
+    return path;
 }
 
 static bool report_progress(void *ctx, const char *text)
@@ -430,11 +536,21 @@ static DWORD WINAPI run_instance(void *arg)
 {
     Instance *in = arg;
     char err[HY_ERR_MAX] = "";
-    char *dir = instance_dir(in), *cmd = NULL, *token = NULL, name[17];
+    char *dir = instance_dir(in), *cmd = NULL, *token = NULL, *cache = NULL, name[17];
     HANDLE out = NULL;
     LaunchSpec spec = {.version = in->cfg.version, .username = in->cfg.username, .server = in->cfg.server,
                        .game_dir = dir, .max_heap_mb = in->cfg.max_heap_mb,
                        .progress = report_progress, .progress_ctx = in};
+
+    if (!take_loading_slot(in)) {
+        set_state(in, ST_STOPPED, "");
+        free(dir);
+        return 0;
+    }
+    EnterCriticalSection(&in->lock);
+    if (in->state == ST_QUEUED)
+        in->state = ST_PREPARING;
+    LeaveCriticalSection(&in->lock);
 
     snprintf(name, sizeof name, "%s", in->cfg.username);
     bool account_ok = !*in->cfg.account || prism_login(in->cfg.account, name, &token, err);
@@ -444,14 +560,14 @@ static DWORD WINAPI run_instance(void *arg)
         spec.access_token = token;
     }
     EnterCriticalSection(&g_prepare_lock);
-    if (account_ok && prepare_game_dir(&in->cfg, dir, err))
+    if (account_ok && prepare_game_dir(&in->cfg, dir, err)) {
+        cache = class_cache_path(dir);
+        spec.class_cache = cache;
         cmd = game_command_line(&spec, err);
+    }
     LeaveCriticalSection(&g_prepare_lock);
 
-    EnterCriticalSection(&in->lock);
-    bool cancelled = in->stop_requested != 0;
-    LeaveCriticalSection(&in->lock);
-    if (cancelled) {
+    if (stop_requested(in)) {
         set_state(in, ST_STOPPED, "");
     } else if (!cmd || !spawn_game(in, cmd, dir, &out, err)) {
         add_log(in, err);
@@ -489,8 +605,10 @@ static DWORD WINAPI run_instance(void *arg)
             set_state(in, ST_FAILED, err);
         }
     }
+    release_loading_slot(in);
     secret_free(cmd);
     secret_free(token);
+    free(cache);
     free(dir);
     return 0;
 }
@@ -512,7 +630,7 @@ bool instance_start(Instance *in, char err[HY_ERR_MAX])
     in->stop_requested = 0;
     in->visible = false;
     LeaveCriticalSection(&in->lock);
-    set_state(in, ST_PREPARING, "");
+    set_state(in, ST_QUEUED, "");
     in->thread = CreateThread(NULL, 0, run_instance, in, 0, NULL);
     if (!in->thread) {
         snprintf(err, HY_ERR_MAX, "Could not start a thread (error %lu)", GetLastError());

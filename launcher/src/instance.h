@@ -14,10 +14,12 @@ typedef struct {
     char account[33]; /* a Prism account's UUID, or "" for offline */
     char server[256]; /* "" for none */
     int max_heap_mb;
+    bool low_graphics;
 } InstanceConfig;
 
 typedef enum {
     ST_STOPPED,
+    ST_QUEUED,
     ST_PREPARING,
     ST_LOADING,
     ST_MENU,

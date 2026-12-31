@@ -18,6 +18,7 @@ hydra.exe  (C, Win32)
 | `util` | Strings, files, hashing, HTTPS |
 | `game` | Version files, Fabric download, Java command line, input validation |
 | `instance` | Saved settings, child processes, status, logs. The only API the front ends use |
+| `options` | The low graphics switch |
 | `prism` | Reads accounts and instances from Prism Launcher. Never writes there |
 | `main_ui` | The window |
 | `main_cli` | Command line, for the build and end-to-end tests |
@@ -43,6 +44,16 @@ Over the child's standard input and output, so no port is opened and no other pr
 
 - To the game, one per line: `show`, `hide`, `stop`, `connect <server>`
 - From the game, once a second: `@hydra {"state":"in_world","visible":false,...}`. Any other line is log output.
+
+## Saving memory and load time
+
+- **Hidden games** free the world's meshes and shrink their drawing buffers once in the world, then collect garbage.
+  View rebuilds them. The audio device is only open while viewing.
+- **Low graphics** (per instance) changes `options.txt` when switched on and restores the old values when switched off.
+- **Startup cache:** Java saves prepared classes to `hydra-classes-<mods>.jsa` (about 95 MB) when a game exits, one per
+  set of mods. The first exit after a mod change is slower. The game jar is passed through `fabric.gameJarPath`, because
+  Java hangs if it is on the class path while the cache is on.
+- **Start queue:** two games load at a time; the rest wait.
 
 ## Accounts
 

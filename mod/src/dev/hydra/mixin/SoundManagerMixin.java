@@ -13,6 +13,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(SoundManager.class)
 abstract class SoundManagerMixin {
+    /** With the audio device closed, vanilla would take every tick for a lost device and try to reopen it. */
+    @Inject(method = "tick(Z)V", at = @At("HEAD"), cancellable = true)
+    private void hydra$skipTick(boolean paused, CallbackInfo ci) {
+        if (Headless.active()) {
+            ci.cancel();
+        }
+    }
+
     @Inject(method = "play", at = @At("HEAD"), cancellable = true)
     private void hydra$mutePlay(SoundInstance sound, CallbackInfoReturnable<SoundEngine.PlayResult> cir) {
         if (Headless.active()) {

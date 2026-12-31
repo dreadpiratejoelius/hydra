@@ -14,6 +14,7 @@ typedef struct {
     const char *server;   /* "" to stay on the title screen */
     const char *game_dir;
     int max_heap_mb;
+    const char *class_cache;  /* where Java keeps prepared game code between starts */
     /* Told about long downloads. Returning false abandons the launch. */
     bool (*progress)(void *ctx, const char *text);
     void *progress_ctx;

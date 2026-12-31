@@ -22,7 +22,7 @@ target_compile_definitions(hydra_options INTERFACE
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 _CRT_SECURE_NO_WARNINGS
     HYDRA_GAME_VERSION="${MOD_VERSION}")
 
-add_library(hydra_core STATIC launcher/src/util.c launcher/src/game.c launcher/src/instance.c launcher/src/prism.c)
+add_library(hydra_core STATIC launcher/src/util.c launcher/src/game.c launcher/src/instance.c launcher/src/options.c launcher/src/prism.c)
 target_include_directories(hydra_core PUBLIC launcher/src)
 target_link_libraries(hydra_core PUBLIC hydra_options PRIVATE yyjson bcrypt winhttp psapi)
 

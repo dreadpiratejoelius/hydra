@@ -224,6 +224,13 @@ static bool add_fabric_library(StrBuf *cp, yyjson_val *lib, char err[HY_ERR_MAX]
     return ok;
 }
 
+static char *game_jar(const char *version)
+{
+    return str_format("%s/versions/%s/%s.jar", minecraft_home(), version, version);
+}
+
+/* The libraries only. The game jar must stay off Java's own class path: its 10 MB of signature data makes Java hang
+ * when AutoCreateSharedArchive is on. Fabric is told where it is instead. */
 static char *build_classpath(const char *version, yyjson_val *game, yyjson_val *fabric, char err[HY_ERR_MAX])
 {
     StrBuf cp = {0};
@@ -261,9 +268,8 @@ static char *build_classpath(const char *version, yyjson_val *game, yyjson_val *
         if (!found)
             goto fail;
     }
-    char *jar = str_format(";%s/versions/%s/%s.jar", minecraft_home(), version, version);
-    bool have_jar = file_exists(jar + 1);
-    sb_append(&cp, jar);
+    char *jar = game_jar(version);
+    bool have_jar = file_exists(jar);
     free(jar);
     if (!have_jar) {
         snprintf(err, HY_ERR_MAX, "The Minecraft %s jar is missing. Run it once in the official launcher.", version);
@@ -282,6 +288,12 @@ char *game_classpath(const char *version, char err[HY_ERR_MAX])
     char *cp = fabric ? build_classpath(version, yyjson_doc_get_root(game), yyjson_doc_get_root(fabric), err) : NULL;
     yyjson_doc_free(fabric);
     yyjson_doc_free(game);
+    if (cp) { /* for the compiler, which has no such problem */
+        char *jar = game_jar(version), *full = str_format("%s;%s", cp, jar);
+        free(jar);
+        free(cp);
+        cp = full;
+    }
     return cp;
 }
 
@@ -481,6 +493,17 @@ char *game_command_line(const LaunchSpec *spec, char err[HY_ERR_MAX])
     for (size_t i = 0; i < sizeof tuning / sizeof *tuning; i++)
         sb_append_arg(&cmd, tuning[i]);
     sb_append_arg(&cmd, heap);
+    /* Java writes this file when the game exits and rebuilds it by itself if it does not fit any more. */
+    char *cache = str_format("-XX:SharedArchiveFile=%s", spec->class_cache);
+    sb_append_arg(&cmd, "-XX:+AutoCreateSharedArchive");
+    sb_append_arg(&cmd, cache);
+    sb_append_arg(&cmd, "-Xlog:cds*=off");
+    sb_append_arg(&cmd, "-Xlog:aot*=off");
+    free(cache);
+    char *jar = game_jar(spec->version), *jar_arg = str_format("-Dfabric.gameJarPath=%s", jar);
+    sb_append_arg(&cmd, jar_arg);
+    free(jar_arg);
+    free(jar);
     bool has_server = *spec->server != '\0';
     yyjson_val *fabric_args = yyjson_obj_get(fabric, "arguments"), *game_args = yyjson_obj_get(game, "arguments");
     add_arguments(&cmd, yyjson_obj_get(fabric_args, "jvm"), vars, has_server);

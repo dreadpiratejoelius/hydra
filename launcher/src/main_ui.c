@@ -167,6 +167,7 @@ static INT_PTR CALLBACK instance_dialog(HWND dlg, UINT msg, WPARAM wp, LPARAM lp
         set_text(GetDlgItem(dlg, IDC_USERNAME), c.username);
         set_text(GetDlgItem(dlg, IDC_SERVER), c.server);
         SetDlgItemInt(dlg, IDC_HEAP, (UINT)c.max_heap_mb, FALSE);
+        CheckDlgButton(dlg, IDC_LOW_GRAPHICS, c.low_graphics ? BST_CHECKED : BST_UNCHECKED);
         EnableWindow(GetDlgItem(dlg, IDC_NAME), in == NULL);
         return TRUE;
     }
@@ -194,6 +195,7 @@ static INT_PTR CALLBACK instance_dialog(HWND dlg, UINT msg, WPARAM wp, LPARAM lp
     }
     get_field(dlg, IDC_SERVER, c.server, sizeof c.server);
     c.max_heap_mb = (int)GetDlgItemInt(dlg, IDC_HEAP, NULL, FALSE);
+    c.low_graphics = IsDlgButtonChecked(dlg, IDC_LOW_GRAPHICS) == BST_CHECKED;
     if (in ? instance_update(in, &c, err) : instance_create(&c, err) != NULL)
         EndDialog(dlg, 1);
     else

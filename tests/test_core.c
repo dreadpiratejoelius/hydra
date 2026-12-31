@@ -1,5 +1,6 @@
 #include "game.h"
 #include "instance.h"
+#include "options.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -84,6 +85,34 @@ static void test_java_version(void)
     free(home);
 }
 
+static void test_low_graphics(void)
+{
+    static const char original[] = "version:5023\nrenderDistance:12\nmaxFps:120\nparticles:0\nlang:en_us";
+    char *dir = str_format("%s\\options", hydra_home()), *path = str_format("%s\\options.txt", dir);
+    char err[HY_ERR_MAX], *text;
+    CHECK(file_write(path, original, sizeof original - 1));
+    CHECK(options_set_low_graphics(dir, false, err)); /* nothing to undo */
+    CHECK(options_set_low_graphics(dir, true, err));
+    text = file_read(path, NULL);
+    CHECK(text && strstr(text, "\nrenderDistance:4\n") && strstr(text, "\nmaxFps:30\n") && strstr(text, "\nao:false\n"));
+    CHECK(text && strstr(text, "version:5023\n") == text && strstr(text, "\nlang:en_us\n"));
+    char *tweaked = str_replace(text ? text : "", "renderDistance:4", "renderDistance:7");
+    char *changed = str_replace(tweaked, "lang:en_us", "lang:nb_no");
+    CHECK(file_write(path, changed, strlen(changed)) && options_set_low_graphics(dir, true, err));
+    free(text);
+    text = file_read(path, NULL);
+    CHECK(text && strcmp(text, changed) == 0); /* a second start keeps the player's own tweaks */
+    free(text);
+    CHECK(options_set_low_graphics(dir, false, err));
+    text = file_read(path, NULL);
+    CHECK(text && strcmp(text, "version:5023\nrenderDistance:12\nmaxFps:120\nparticles:0\nlang:nb_no\n") == 0);
+    free(text);
+    free(changed);
+    free(tweaked);
+    free(path);
+    free(dir);
+}
+
 static void test_prism(void)
 {
     char *home = str_format("%s\\prism", hydra_home()), *path, err[HY_ERR_MAX], name[17], *token = NULL;
@@ -161,6 +190,7 @@ int main(void)
     test_loopback();
     test_files();
     test_java_version();
+    test_low_graphics();
     test_prism();
     test_instances();
     printf(g_failed ? "%d checks failed\n" : "all checks passed\n", g_failed);
